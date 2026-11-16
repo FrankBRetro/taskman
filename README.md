@@ -78,7 +78,7 @@ them to your system and run them.
 You need the `m68k-atari-mint` cross toolchain (gcc, MiNTLib and gemlib).
 
 ```sh
-make                    # both programs, 68000 code
+make                    # all three programs, 68000 code
 make taskman            # TaskMan only
 make fload              # FLoad only (built in FLOAD/)
 make fpulse             # FPulse only (built in FPULSE/)
@@ -86,6 +86,21 @@ make CPU=-m68020-60     # 68020-68060
 make CPU=-mcpu=5475     # FireBee / ColdFire
 ```
 
+### Smaller programs with libcmini
+
+[libcmini](https://github.com/freemint/libcmini) is a small C library for
+GEM programs. Built with it, each program takes far less memory than with
+MiNTLib. Install libcmini (`make install PREFIX=/opt/libcmini`), then:
+
+```sh
+make clean
+make LIBCMINI=/opt/libcmini
+```
+
+The 68020 and ColdFire versions of libcmini are picked to match `CPU`.
+With the ELF toolchain, `make CROSS=m68k-atari-mintelf-` also drops unused
+functions. `build.mk` lists all the build options.
+
 ## Licence
 
-MIT. See [LICENSE](LICENSE). The built programs also contain MiNTLib and gemlib, which are under their own licences.
+MIT. See [LICENSE](LICENSE). The built programs also contain gemlib and MiNTLib or libcmini, which are under their own licences.

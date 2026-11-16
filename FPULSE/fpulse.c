@@ -66,9 +66,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <math.h>
-#include <signal.h>
 #include "../magsamp.h"
+
+/* MiNTLib and libcmini both reserve a 64K stack unless told otherwise;
+ * nothing here recurses or keeps large locals, so 16K is plenty. */
+long _stksize = 16384L;
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
@@ -113,7 +115,8 @@
 #define WM_UNTOPPED   30        /* AES 4.0+: our window lost the top      */
 #endif
 
-#define SWEEP       50.0        /* needle swings +-50 degrees */
+#define SWEEP       50          /* needle swings +-50 degrees */
+#define SIN_SWEEP   12551L      /* sin(SWEEP) * 16384                  */
 #define REDZONE     800         /* red from 80 % */
 
 /* ------------------------------------------------------------------ */
@@ -760,7 +763,6 @@ static void meter_layout(const GRECT *cell, METER *m)
 {
     short headh = hchar + 8, deth = hchar + 6, margin = 6;
     short avail, fw, fh, rw, rh, top;
-    double s = sin(SWEEP * M_PI / 180.0);
 
     m->cell = *cell;
     fw = cell->g_w - 2 * margin;
@@ -773,7 +775,7 @@ static void meter_layout(const GRECT *cell, METER *m)
      * for the arc and its labels.  So the face height follows from the
      * radius:  fh = R + labels + top pad - R/4.
      * Width limit: the "0" and "100" labels must fit at the arc ends. */
-    rw = (short)((fw / 2 - 4 - 3 * wchar / 2) / s) - (6 + hchar / 2);
+    rw = (short)((fw / 2 - 4 - 3 * wchar / 2) * 16384L / SIN_SWEEP) - (6 + hchar / 2);
     rh = (short)((avail - hchar - 14) * 4 / 3);
     m->r = rw < rh ? rw : rh;
     if (m->r < 12) m->r = 12;
@@ -792,11 +794,41 @@ static void meter_layout(const GRECT *cell, METER *m)
     m->py = top + hchar + 14 + m->r;    /* labels + pad above the arc */
 }
 
+/* sin() * 16384 for whole degrees 0..90: integer maths, so no libm
+ * or floating point is needed (libcmini has no libm). */
+static const short sintab[91] = {
+    0,286,572,857,1143,1428,1713,1997,2280,2563,2845,3126,3406,3686,3964,
+    4240,4516,4790,5063,5334,5604,5872,6138,6402,6664,6924,7182,7438,7692,
+    7943,8192,8438,8682,8923,9162,9397,9630,9860,10087,10311,10531,10749,
+    10963,11174,11381,11585,11786,11982,12176,12365,12551,12733,12911,13085,
+    13255,13421,13583,13741,13894,14044,14189,14330,14466,14598,14726,14849,
+    14968,15082,15191,15296,15396,15491,15582,15668,15749,15826,15897,15964,
+    16026,16083,16135,16182,16225,16262,16294,16322,16344,16362,16374,16382,
+    16384
+};
+
+/* sin() * 16384 of an angle in tenths of a degree, -1800..1800 */
+static long isin10(int a)
+{
+    int neg = 0, d, f;
+    long v;
+
+    if (a < 0) { a = -a; neg = 1; }
+    if (a > 900) a = 1800 - a;          /* sin(180 - x) = sin(x) */
+    d = a / 10;
+    f = a % 10;
+    v = sintab[d];
+    if (f)                              /* interpolate the tenths */
+        v += (sintab[d + 1] - v) * f / 10;
+    return neg ? -v : v;
+}
+
 static void polar(const METER *m, int pm, short rad, short *x, short *y)
 {
-    double a = (-SWEEP + pm * (2.0 * SWEEP) / 1000.0) * M_PI / 180.0;
-    *x = m->px + (short)floor(rad * sin(a) + 0.5);
-    *y = m->py - (short)floor(rad * cos(a) + 0.5);
+    int a = pm * (2 * SWEEP * 10) / 1000 - SWEEP * 10;     /* tenths */
+    /* round to nearest: the shift floors, so add half first */
+    *x = m->px + (short)(((long)rad * isin10(a) + 8192) >> 14);
+    *y = m->py - (short)(((long)rad * isin10(900 - a) + 8192) >> 14);
 }
 
 static void draw_meter(const METER *m, const GRECT *clip, const char *title,
@@ -1469,7 +1501,11 @@ static int handle_message(short *msg)
 /* Main                                                                */
 /* ------------------------------------------------------------------ */
 
-static void on_quit_signal(int sig)
+/* Quit cleanly on SIGTERM, SIGINT and SIGHUP.  Psignal() is called
+ * directly, so this builds with MiNTLib or libcmini.  The kernel passes
+ * the signal number as a long.  MiNT and MagiC 4.5+ support it; on plain
+ * TOS the call just fails. */
+static void on_quit_signal(long sig)
 {
     (void)sig;
     quit_req = 1;
@@ -1511,9 +1547,9 @@ int main(void)
     is_magic = (int)Supexec(magx_cookie);
     if (is_magic)
         ms_attach();                        /* CPU sampler (shared) */
-    signal(SIGTERM, on_quit_signal);
-    signal(SIGINT, on_quit_signal);
-    signal(SIGHUP, on_quit_signal);
+    (void)Psignal(15, on_quit_signal);      /* SIGTERM */
+    (void)Psignal(2, on_quit_signal);       /* SIGINT  */
+    (void)Psignal(1, on_quit_signal);       /* SIGHUP  */
     last_sample_ms = now_ms();
     sample();                               /* baseline process times */
     if (!have_data) {

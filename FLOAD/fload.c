@@ -41,9 +41,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <math.h>
-#include <signal.h>
+#include <mint/basepage.h>
 #include "../magsamp.h"
+
+/* MiNTLib and libcmini both reserve a 64K stack unless told otherwise;
+ * nothing here recurses or keeps large locals, so 16K is plenty. */
+long _stksize = 16384L;
 
 /* ------------------------------------------------------------------ */
 /* Configuration                                                       */
@@ -249,8 +252,8 @@ static int read_kern_stat(unsigned long *u, unsigned long *s, unsigned long *j)
 }
 
 /* --- idle meter -----------------------------------------------------
- * A lowest-priority thread (MiNTLib tfork(): Pexec mode 104, shares our
- * memory, own 4K stack) does nothing but increment a counter.  The rate
+ * A lowest-priority thread (Pexec mode 104, shares our memory, own 4K
+ * stack, like MiNTLib's tfork()) does nothing but increment a counter.  The rate
  * it manages, relative to the rate of the same loop on a free CPU, is
  * the idle fraction.
  *
@@ -259,7 +262,47 @@ static int read_kern_stat(unsigned long *u, unsigned long *s, unsigned long *j)
  * whole data/bss/heap/stack on every context switch between them, so
  * a spinning child starves the parent. */
 
-extern long tfork(int (*func)(long), long arg);   /* MiNTLib */
+#define THREAD_STACK 4096L
+
+/* First code the thread runs: the kernel starts it at p_tbase with its
+ * basepage at 4(sp) and the stack already at p_hitpa (MiNT sets usp to
+ * p_hitpa - 0x28), so no stack switch is needed here. */
+static void thread_start(BASEPAGE *b)
+{
+    int (*func)(long) = (int (*)(long))b->p_dbase;
+    long arg = b->p_dlen;
+
+    b->p_env = b->p_parent->p_env;  /* our copy is freed by start_thread */
+    Pterm(func(arg));
+}
+
+/* Start func(arg) as a thread sharing our memory, as MiNTLib's tfork()
+ * does, but without its TOS fallback: if there is no MiNT the spinner
+ * would never return, so then this just fails. */
+static long start_thread(int (*func)(long), long arg)
+{
+    BASEPAGE *b;
+    char *env;
+    long pid;
+
+    b = (BASEPAGE *)Pexec(5, 0L, "", 0L);   /* PE_CBASEPAGE */
+    if ((long)b <= 0)
+        return -1;
+    env = b->p_env;
+    (void)Mshrink(b, THREAD_STACK + sizeof *b);
+    b->p_tbase = (char *)thread_start;
+    b->p_dbase = (char *)func;
+    b->p_dlen  = arg;
+    b->p_blen  = THREAD_STACK;
+    b->p_hitpa = (char *)b + THREAD_STACK + sizeof *b;
+
+    pid = Pexec(104, 0L, b, 0L);            /* PE_ASYNC_GO */
+    /* MiNT attached the basepage and environment to the child, so these
+     * only drop our references. */
+    (void)Mfree(env);
+    (void)Mfree(b);
+    return pid;
+}
 
 #define SPIN_CHUNK  0x4000UL
 
@@ -278,7 +321,7 @@ static void spin_n(unsigned long n)
 static int spin_thread(long arg)
 {
     (void)arg;
-    Pnice(40);                  /* lowest priority the kernel allows */
+    (void)Pnice(40);            /* lowest priority the kernel allows */
     for (;;)
         spin_n(SPIN_CHUNK);
     return 0;
@@ -304,7 +347,7 @@ static int start_spinner(void)
     spin_prev = 0;
     spin_prev_ms = now_ms();
 
-    spin_pid = tfork(spin_thread, 0L);
+    spin_pid = start_thread(spin_thread, 0L);
     if (spin_pid <= 0) {
         spin_pid = -1;
         return 0;
@@ -315,7 +358,7 @@ static int start_spinner(void)
 static void stop_spinner(void)
 {
     if (spin_pid > 0) {
-        Pkill((short)spin_pid, 9);  /* SIGKILL - it shares our memory, */
+        (void)Pkill((short)spin_pid, 9);  /* SIGKILL - it shares our memory, */
         Pwait3(0, NULL);            /* so it must be gone before exit  */
         spin_pid = -1;
     }
@@ -381,6 +424,23 @@ static int read_load(void)
     return 0;
 }
 
+/* e^-x for x >= 0, without libm (libcmini has none): halve x until it
+ * is small, use the Taylor series, then square back up. */
+static double exp_neg(double x)
+{
+    int k = 0;
+    double s;
+
+    while (x > 0.125 && k < 30) {
+        x *= 0.5;
+        k++;
+    }
+    s = 1.0 - x * (1.0 - x / 2.0 * (1.0 - x / 3.0 * (1.0 - x / 4.0 * (1.0 - x / 5.0))));
+    while (k--)
+        s *= s;
+    return s;
+}
+
 /* exponentially damped 1/5/15 minute averages of CPU busy */
 static void update_avg(long busy, long dt_ms)
 {
@@ -392,7 +452,7 @@ static void update_avg(long busy, long dt_ms)
         if (!avg_valid)
             avg[i] = b;
         else {
-            double e = exp(-(dt_ms / 1000.0) / period[i]);
+            double e = exp_neg((dt_ms / 1000.0) / period[i]);
             avg[i] = avg[i] * e + b * (1.0 - e);
         }
         load[i] = (long)(avg[i] * FSCALE + 0.5);
@@ -541,7 +601,11 @@ static void cleanup(void)
     ms_detach();
 }
 
-static void on_quit_signal(int sig)
+/* Quit cleanly on SIGTERM, SIGINT and SIGHUP.  Psignal() is called
+ * directly, so this builds with MiNTLib or libcmini.  The kernel passes
+ * the signal number as a long.  MiNT and MagiC 4.5+ support it; on plain
+ * TOS the call just fails. */
+static void on_quit_signal(long sig)
 {
     (void)sig;
     quit_req = 1;
@@ -1013,9 +1077,9 @@ int main(int argc, char *argv[])
         }
     }
 
-    signal(SIGTERM, on_quit_signal);
-    signal(SIGINT, on_quit_signal);
-    signal(SIGHUP, on_quit_signal);
+    (void)Psignal(15, on_quit_signal);      /* SIGTERM */
+    (void)Psignal(2, on_quit_signal);       /* SIGINT  */
+    (void)Psignal(1, on_quit_signal);       /* SIGHUP  */
 
     /* before appl_init(), so a forked idle meter never inherits AES state */
     init_sources();

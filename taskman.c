@@ -77,14 +77,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <signal.h>
 #include "magsamp.h"
+
+/* MiNTLib and libcmini both reserve a 64K stack unless told otherwise;
+ * nothing here recurses or keeps large locals, so 16K is plenty. */
+long _stksize = 16384L;
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
 /* ------------------------------------------------------------------ */
 
-#define MAXTASK     128
+#define MAXTASK     1024        /* sanity limit; the table grows as needed */
+#define TASKSTEP    16          /* table growth step                   */
 #define HIST        512
 #define GCOLW       4           /* history: 3 px LED + 1 px gap */
 #define PROCREC     68          /* bytes of the process record we read */
@@ -236,9 +240,9 @@ typedef struct {
     unsigned long ms_prev;      /* MagiC: sampler ticks last time     */
 } TASK;
 
-static TASK  tasks[MAXTASK];
-static int   ntask;
-static short order[MAXTASK];
+static TASK  *tasks;            /* grown TASKSTEP rows at a time       */
+static short *order;
+static int   ntask, tcap;
 static int   proc_ok = 1;
 static int   nrows;             /* rows in the list (after filtering)  */
 static int   is_magic;          /* MagiC kernel ('MagX' cookie)        */
@@ -824,6 +828,28 @@ static void parse_basepage(TASK *t)
     t->bp_state = 1;
 }
 
+/* Make room for TASKSTEP more processes.  Only called while no TASK
+ * pointers are held, as realloc() may move the table. */
+static int grow_tasks(void)
+{
+    int n = tcap + TASKSTEP;
+    TASK *nt;
+    short *no;
+
+    if (n > MAXTASK)
+        return 0;
+    nt = realloc(tasks, n * sizeof *nt);
+    if (!nt)
+        return 0;
+    tasks = nt;
+    no = realloc(order, n * sizeof *no);
+    if (!no)
+        return 0;
+    order = no;
+    tcap = n;
+    return 1;
+}
+
 static void scan_procs(void)
 {
     long dh;
@@ -866,7 +892,7 @@ static void scan_procs(void)
         }
 
         if (!t) {
-            if (ntask >= MAXTASK)
+            if (ntask >= tcap && !grow_tasks())
                 continue;
             t = &tasks[ntask++];
             memset(t, 0, sizeof *t);
@@ -2697,7 +2723,11 @@ static int handle_message(short *msg)
 /* Main                                                                */
 /* ------------------------------------------------------------------ */
 
-static void on_quit_signal(int sig)
+/* Quit cleanly on SIGTERM, SIGINT and SIGHUP.  Psignal() is called
+ * directly, so this builds with MiNTLib or libcmini.  The kernel passes
+ * the signal number as a long.  MiNT and MagiC 4.5+ support it; on plain
+ * TOS the call just fails. */
+static void on_quit_signal(long sig)
 {
     (void)sig;
     quit_req = 1;
@@ -2739,9 +2769,9 @@ int main(void)
     is_magic = have_cookie(0x4D616758L);    /* 'MagX' */
     if (is_magic)
         ms_attach();                        /* CPU sampler (shared) */
-    signal(SIGTERM, on_quit_signal);
-    signal(SIGINT, on_quit_signal);
-    signal(SIGHUP, on_quit_signal);
+    (void)Psignal(15, on_quit_signal);      /* SIGTERM */
+    (void)Psignal(2, on_quit_signal);       /* SIGINT  */
+    (void)Psignal(1, on_quit_signal);       /* SIGHUP  */
 
     last_sample_ms = now_ms();
     sample();                               /* baseline times */
