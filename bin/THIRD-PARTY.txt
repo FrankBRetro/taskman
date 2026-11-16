@@ -1,0 +1,32 @@
+Third-party code in the TaskMan, FLoad and FPulse programs
+=========================================================
+
+TaskMan, FLoad and FPulse are MIT licensed (see LICENSE in the source).
+The programs in this folder were built with, and contain, code from:
+
+libcmini
+  A small C library for Atari GEM programs.
+  Licence: GNU Lesser General Public License, version 2.1. The full text
+  is in LICENSE.libcmini, next to this file.
+  Source:  https://github.com/freemint/libcmini
+  Version: built from the master branch as of 16 November 2026
+           (commit 99bdf57).
+
+  Under the LGPL you may rebuild these programs with a modified libcmini.
+  Their complete source and build files are at
+  https://github.com/FrankBRetro/taskman ("make LIBCMINI=<folder>").
+
+gemlib
+  The GEM AES and VDI bindings.
+  Licence: public domain.
+  Source:  https://github.com/freemint/gemlib
+
+GCC runtime library (libgcc)
+  Arithmetic helpers from the compiler.
+  Licence: GNU GPL version 3 with the GCC Runtime Library Exception,
+           which places no conditions on programs built with it.
+  Source:  https://gcc.gnu.org
+
+Programs built with "make LIBCMINI=" use MiNTLib instead of libcmini.
+MiNTLib is under several licences, mainly the LGPL; its source is at
+https://github.com/freemint/mintlib

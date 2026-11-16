@@ -70,12 +70,30 @@ Ready-built 68000 programs are in [`bin/`](bin):
 - [`bin/fload.app`](bin/fload.app): FLoad
 - [`bin/fpulse.app`](bin/fpulse.app): FPulse
 
-They run on the ST, STE, TT and Falcon under MultiTOS or FreeMiNT. Copy
-them to your system and run them.
+They run on the ST, STE, TT and Falcon under MultiTOS, FreeMiNT or
+MagiC. Copy them to your system and run them. They are built with
+libcmini; [`bin/THIRD-PARTY.txt`](bin/THIRD-PARTY.txt) lists the
+libraries they contain and their licences.
 
 ## Building
 
-You need the `m68k-atari-mint` cross toolchain (gcc, MiNTLib and gemlib).
+You need the `m68k-atari-mint` cross toolchain (gcc and gemlib) and
+[libcmini](https://github.com/freemint/libcmini), a small C library for
+GEM programs. Built with libcmini, each program needs about a quarter of
+the memory it does with MiNTLib.
+
+Install libcmini once, in a `libcmini` folder next to this one (for
+example `~/work/vibe/libcmini` beside `~/work/vibe/TASKMAN`):
+
+```sh
+cd ..                   # the folder that holds TASKMAN
+git clone https://github.com/freemint/libcmini.git libcmini-src
+cd libcmini-src
+make
+make PREFIX=$(cd .. && pwd)/libcmini install
+```
+
+Then, in this folder:
 
 ```sh
 make                    # all three programs, 68000 code
@@ -84,23 +102,20 @@ make fload              # FLoad only (built in FLOAD/)
 make fpulse             # FPulse only (built in FPULSE/)
 make CPU=-m68020-60     # 68020-68060
 make CPU=-mcpu=5475     # FireBee / ColdFire
+make LIBCMINI=/opt/libcmini   # libcmini installed somewhere else
+make LIBCMINI=          # build with MiNTLib instead
 ```
 
-### Smaller programs with libcmini
-
-[libcmini](https://github.com/freemint/libcmini) is a small C library for
-GEM programs. Built with it, each program takes far less memory than with
-MiNTLib. Install libcmini (`make install PREFIX=/opt/libcmini`), then:
-
-```sh
-make clean
-make LIBCMINI=/opt/libcmini
-```
-
-The 68020 and ColdFire versions of libcmini are picked to match `CPU`.
-With the ELF toolchain, `make CROSS=m68k-atari-mintelf-` also drops unused
-functions. `build.mk` lists all the build options.
+If libcmini isn't found, the build uses MiNTLib and says so. Run
+`make clean` after switching between them. With the ELF toolchain,
+`make CROSS=m68k-atari-mintelf-` also drops unused functions. `build.mk`
+lists all the build options.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE). The built programs also contain gemlib and MiNTLib or libcmini, which are under their own licences.
+MIT. See [LICENSE](LICENSE).
+
+The built programs in `bin/` also contain libcmini (LGPL 2.1), gemlib
+(public domain) and the GCC runtime library. See
+[bin/THIRD-PARTY.txt](bin/THIRD-PARTY.txt) for their licences and where
+to get their source.
