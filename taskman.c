@@ -329,6 +329,7 @@ static WIN wins[NWIN] = {
 
 static int is_graph(int i) { return i == W_HIST || i == W_MHIST; }
 static int can_iconify;         /* AES supports WF_ICONIFY            */
+static int aes_3d;              /* AES draws 3D objects (TOS 4, MagiC) */
 static int iconifiable(int i) { return i != W_TASKS; }
 
 static short vh, ap_id, wchar, hchar;
@@ -2129,16 +2130,18 @@ static void do_signal(int sig)
 
 /* --- nice dialog (object tree built in code) ------------------------ */
 
-enum { D_ROOT, D_TITLE, D_PROC, D_LABEL, D_VAL, D_M5, D_M1, D_P1, D_P5,
-       D_HELP, D_OK, D_CANCEL, D_NOBJ };
+enum { D_ROOT, D_TITLE, D_PROC, D_TRACK, D_KNOB, D_NASTY, D_NICE, D_HELP,
+       D_OK, D_CANCEL, D_NOBJ };
 
 static OBJECT dtree[D_NOBJ];
 static char   d_title[]  = "Set Nice Level";
 static char   d_proc[40];
-static char   d_label[]  = "Nice:";
-static char   d_val[8];
-static char   d_m5[] = "-5", d_m1[] = "-1", d_p1[] = "+1", d_p5[] = "+5";
+static char   d_val[8];                    /* shown in the slider's knob */
+static char   d_empty[]  = "";
+static TEDINFO d_kted;
 static char   d_help[]   = "-20 = highest priority, 20 = lowest";
+static char   d_nasty[]  = "Nasty", d_nice[] = "Nice";   /* the slider's ends */
+/* the value (-20 to 20): a slider with it in its knob */
 static char   d_ok[]     = "OK";
 static char   d_cancel[] = "Cancel";
 
@@ -2162,6 +2165,25 @@ static void dobj(int i, int parent, unsigned short type, char *str,
     }
 }
 
+/* the 3D look where the AES has it: the dialog and its text on the
+   AES's grey, buttons that push in */
+#define TM_3DIND 0x0200
+#define TM_3DBAK 0x0400
+#define TM_3DACT 0x0600
+static void dtree_3d(int n)
+{
+    int i;
+    if (!aes_3d)
+        return;
+    for (i = 0; i < n; i++) {
+        OBJECT *o = &dtree[i];
+        if (o->ob_type == G_BUTTON)
+            o->ob_flags |= TM_3DACT;
+        else if (o->ob_type != G_FTEXT)      /* fields to type in stay white */
+            o->ob_flags |= TM_3DBAK;
+    }
+}
+
 static void build_nice_dialog(void)
 {
     int i;
@@ -2171,33 +2193,91 @@ static void build_nice_dialog(void)
     dtree[D_ROOT].ob_state = OS_OUTLINED;
     dobj(D_TITLE,  D_ROOT, G_STRING, d_title,  2, 1, 14, 1, 0);
     dobj(D_PROC,   D_ROOT, G_STRING, d_proc,   2, 2, 36, 1, 0);
-    dobj(D_LABEL,  D_ROOT, G_STRING, d_label,  2, 4, 5, 1, 0);
-    dobj(D_VAL,    D_ROOT, G_STRING, d_val,    8, 4, 4, 1, 0);
-    dobj(D_M5,     D_ROOT, G_BUTTON, d_m5,    14, 4, 5, 1, OF_TOUCHEXIT);
-    dobj(D_M1,     D_ROOT, G_BUTTON, d_m1,    20, 4, 5, 1, OF_TOUCHEXIT);
-    dobj(D_P1,     D_ROOT, G_BUTTON, d_p1,    26, 4, 5, 1, OF_TOUCHEXIT);
-    dobj(D_P5,     D_ROOT, G_BUTTON, d_p5,    32, 4, 5, 1, OF_TOUCHEXIT);
-    dobj(D_HELP,   D_ROOT, G_STRING, d_help,   2, 6, 38, 1, 0);
+    /* the slider: -20 at the left, 20 at the right; the knob shows the
+       value */
+    dobj(D_TRACK,  D_ROOT, G_BOX,    NULL,     2, 4, 38, 1, OF_TOUCHEXIT);
+    dtree[D_TRACK].ob_spec.index = aes_3d ? 0x00011100L     /* the AES's grey */
+                                          : 0x00011111L;    /* dotted */
+    dobj(D_KNOB,   D_TRACK, G_BOXTEXT, NULL,   0, 0, 5, 1, OF_TOUCHEXIT);
+    memset(&d_kted, 0, sizeof d_kted);
+    d_kted.te_ptext = d_val;
+    d_kted.te_ptmplt = d_empty;
+    d_kted.te_pvalid = d_empty;
+    d_kted.te_font = 3;                      /* the system font */
+    d_kted.te_just = 2;                      /* centred */
+    d_kted.te_color = aes_3d ? 0x1100 : 0x1180;   /* 3D: on the AES's grey */
+    d_kted.te_thickness = 1;
+    d_kted.te_txtlen = sizeof d_val;
+    d_kted.te_tmplen = 1;
+    dtree[D_KNOB].ob_spec.tedinfo = &d_kted;
+    dobj(D_NASTY,  D_ROOT, G_STRING, d_nasty,  2, 5, 5, 1, 0);
+    dobj(D_NICE,   D_ROOT, G_STRING, d_nice,  36, 5, 4, 1, 0);
+    dobj(D_HELP,   D_ROOT, G_STRING, d_help,   2, 7, 38, 1, 0);
     /* own row with a blank line above: default buttons draw a thick
      * border outside their box */
-    dobj(D_OK,     D_ROOT, G_BUTTON, d_ok,    20, 8, 9, 1, OF_SELECTABLE | OF_DEFAULT | OF_EXIT);
-    dobj(D_CANCEL, D_ROOT, G_BUTTON, d_cancel,31, 8, 9, 1, OF_SELECTABLE | OF_EXIT | OF_LASTOB);
+    dobj(D_OK,     D_ROOT, G_BUTTON, d_ok,    20, 9, 9, 1, OF_SELECTABLE | OF_DEFAULT | OF_EXIT);
+    dobj(D_CANCEL, D_ROOT, G_BUTTON, d_cancel,31, 9, 9, 1, OF_SELECTABLE | OF_EXIT | OF_LASTOB);
+    dtree[D_ROOT].ob_height = 11;
     for (i = 0; i < D_NOBJ; i++)
         rsrc_obfix(dtree, i);
+    /* a little more room above and below the slider; the track a few
+       pixels taller than the knob, so the knob (and its 3D edge, and
+       the value in it) sits in the middle of it                       */
+    {
+        short gap = dtree[D_TITLE].ob_height / 3, pad = 3;
+        dtree[D_TRACK].ob_y += gap;
+        dtree[D_TRACK].ob_height += 2 * pad;
+        dtree[D_KNOB].ob_y = pad;
+        for (i = D_NASTY; i < D_NOBJ; i++)
+            dtree[i].ob_y += 2 * gap + 2 * pad;
+        dtree[D_ROOT].ob_height += 2 * gap + 2 * pad;
+    }
+    dtree_3d(D_NOBJ);
+    if (aes_3d) {                            /* a flat track, a raised knob */
+        dtree[D_TRACK].ob_flags = (dtree[D_TRACK].ob_flags & ~TM_3DACT) | TM_3DBAK;
+        dtree[D_KNOB].ob_flags = (dtree[D_KNOB].ob_flags & ~TM_3DACT) | TM_3DACT;
+    }
+}
+
+/* the knob where val (-20..20) puts it */
+static void nice_knob(int val)
+{
+    int room = dtree[D_TRACK].ob_width - dtree[D_KNOB].ob_width;
+    dtree[D_KNOB].ob_x = (short)((long)(val + 20) * room / 40);
+}
+
+static void nice_show(int val)
+{
+    short ox, oy;
+    sprintf(d_val, "%+d", val);
+    nice_knob(val);
+    objc_offset(dtree, D_TRACK, &ox, &oy);
+    objc_draw(dtree, D_ROOT, 8, ox - 3, oy - 3, dtree[D_TRACK].ob_width + 6,
+              dtree[D_TRACK].ob_height + 6);
 }
 
 static void do_nice_dialog(void)
 {
     TASK *t = find_task(sel_pid);
-    short x, y, w, h, ox, oy, r;
+    short x, y, w, h, ox, oy, r, mx, my, mb, ks;
     int val, old;
 
     if (!t || !t->addr || t->pid <= 0)
         return;
     build_nice_dialog();
-    old = val = t->nice;
+    old = t->nice;
+    {   /* the process's nice level now, from the kernel: Prenice by 0
+           gives its priority (-nice) back */
+        long p = Prenice(t->pid, 0);
+        if (p >= 0)
+            old = t->nice = -(short)(p & 0xFFFF);
+    }
+    val = old;
+    if (val < -20) val = -20;
+    if (val > 20) val = 20;
     sprintf(d_proc, "%.15s (PID %d), now %d", t->name, t->pid, old);
-    sprintf(d_val, "%+3d", val);
+    sprintf(d_val, "%+d", val);
+    nice_knob(val);
 
     form_center(dtree, &x, &y, &w, &h);
     wind_update(BEG_UPDATE);
@@ -2206,16 +2286,18 @@ static void do_nice_dialog(void)
 
     for (;;) {
         r = form_do(dtree, 0) & 0x7fff;
-        if (r == D_M5) val -= 5;
-        else if (r == D_M1) val -= 1;
-        else if (r == D_P1) val += 1;
-        else if (r == D_P5) val += 5;
-        else break;
+        if (r == D_KNOB) {              /* dragged: 0..1000 along */
+            int pos = graf_slidebox(dtree, D_TRACK, D_KNOB, 0);
+            val = -20 + (pos * 40 + 500) / 1000;
+        } else if (r == D_TRACK) {           /* beside the knob: a step of 5 */
+            graf_mkstate(&mx, &my, &mb, &ks);
+            objc_offset(dtree, D_KNOB, &ox, &oy);
+            val += mx < ox ? -5 : 5;
+        } else
+            break;
         if (val < -20) val = -20;
         if (val > 20) val = 20;
-        sprintf(d_val, "%+3d", val);
-        objc_offset(dtree, D_VAL, &ox, &oy);
-        objc_draw(dtree, D_ROOT, 8, ox, oy, dtree[D_VAL].ob_width, dtree[D_VAL].ob_height);
+        nice_show(val);
     }
     dtree[r].ob_state &= ~OS_SELECTED;
     form_dial(FMD_FINISH, 0, 0, 0, 0, x, y, w, h);
@@ -2377,6 +2459,42 @@ static const long rate_ms[NRATE] = { 500L, 1000L, 2000L, 5000L, 10000L, 15000L, 
 
 /* item strings live in static storage: the AES may write desk
  * accessory names into the Desk menu entries */
+#define TM_VERSION "1.0.0"                 /* one more on every commit */
+
+/* the About box: a small dialog rather than an alert, which leaves a
+   blank line under the text; here the OK button sits half a line below
+   it (room for the default button's thick border) */
+static void about_box(void)
+{
+    static char l1[] = "TaskMan v" TM_VERSION, l2[] = "Multitasking Task Manager",
+                l3[] = "Copyright (c) 2026", l4[] = "Francis C Bullen - MIT licence",
+                ok[] = "OK";
+    short x, y, w, h, ch;
+    int i;
+    dobj(0, -1, G_BOX,    NULL, 0, 0, 34, 7, 0);
+    dtree[0].ob_spec.index = 0x00021100L;
+    dtree[0].ob_state = OS_OUTLINED;
+    dobj(1, 0,  G_STRING, l1,   2, 1, 30, 1, 0);
+    dobj(2, 0,  G_STRING, l2,   2, 2, 30, 1, 0);
+    dobj(3, 0,  G_STRING, l3,   2, 3, 30, 1, 0);
+    dobj(4, 0,  G_STRING, l4,   2, 4, 30, 1, 0);
+    dobj(5, 0,  G_BUTTON, ok,  12, 5, 10, 1, OF_SELECTABLE | OF_DEFAULT | OF_EXIT | OF_LASTOB);
+    for (i = 0; i <= 5; i++)
+        rsrc_obfix(dtree, i);
+    dtree_3d(6);
+    ch = dtree[1].ob_height;
+    dtree[5].ob_y += ch / 2 + 2;             /* half a line under the text */
+    dtree[0].ob_height = dtree[5].ob_y + dtree[5].ob_height + ch / 2 + 4;
+    form_center(dtree, &x, &y, &w, &h);
+    wind_update(BEG_UPDATE);
+    form_dial(FMD_START, 0, 0, 0, 0, x, y, w, h);
+    objc_draw(dtree, 0, 8, x, y, w, h);
+    form_do(dtree, 0);
+    dtree[5].ob_state &= ~OS_SELECTED;
+    form_dial(FMD_FINISH, 0, 0, 0, 0, x, y, w, h);
+    wind_update(END_UPDATE);
+}
+
 static char ms_about[]  = "  About TaskMan...  ";
 static char ms_acc[6][21];
 static char ms_quit[]   = "  Quit        ^Q ";
@@ -2545,9 +2663,7 @@ static int menu_select(short title, short item)
     int i, quit = 0;
 
     if (item == mi(ms_about)) {
-        form_alert(1, "[1][TaskMan|GEM task manager for MultiTOS|"
-                      "and FreeMiNT.|CPU, kernel time, memory and|"
-                      "processes from u:\\proc.][ OK ]");
+        about_box();
     } else if (item == mi(ms_quit)) {
         quit = 1;
     } else if (item == mi(ms_stop)) {
@@ -2797,7 +2913,15 @@ int main(void)
         short o1 = 0, o2 = 0, o3 = 0, o4 = 0;
         if (appl_getinfo(11, &o1, &o2, &o3, &o4) && (o1 & 0x0080))
             can_iconify = 1;
-    }
+        /* 3D objects: appl_getinfo 13 says so, where the AES knows it
+           (MultiTOS's AES 4.1 doesn't: it draws them all the same) */
+        o1 = 0;
+        if (appl_getinfo(13, &o1, &o2, &o3, &o4))
+            aes_3d = o1 != 0;
+        else
+            aes_3d = aes_global[0] >= 0x0340;
+    } else
+        aes_3d = aes_global[0] >= 0x0340;
 
     if (!open_win(W_TASKS)) {
         menu_bar(mtree, 0);
