@@ -22,6 +22,29 @@ All process information comes from `u:\proc`, so no `u:\kern` is needed. Kernel 
 
 Keys: `Ctrl+Q` quit, `Up`/`Down` select, `Delete` stop, `Tab` switch tab.
 
+### STREX scripting (TaskMan 1.1)
+
+TaskMan has a STREX port, `TASKMAN.1` (STREX is the Atari's ARexx), when
+STREX's `REXXD.PRG` is running; without it, or with `STREX=OFF` in the
+environment, TaskMan runs as before. Figures are percentages with one
+decimal; under MagiC they come from the sampler, as in the windows.
+
+| Command | RESULT |
+|---|---|
+| `CPU` | `"total programs kernel"` from the last sample |
+| `SAMPLE` | takes a sample now; as `CPU` |
+| `MEM` | `"used% freeST freeTT"` (free in bytes) |
+| `TASKS` | `"pid name cpu;pid name cpu;..."` |
+| `TASKCPU name\|pid` | a program's CPU now (all its processes); rc 10 if not running |
+| `RATE [ms]` | the sample period (100-10000 ms); RESULT the period |
+| `WATCH name\|pid` | from now on, adds up a program's CPU at every sample (four at a time) |
+| `WATCHINFO name` | `"samples average peak all"`: the program's average and peak, and all programs' average |
+| `UNWATCH name` | as `WATCHINFO`, then stops watching |
+| `VERSION`, `QUIT` | |
+
+`strex/TMWATCH.REX` watches a program for a number of seconds; the STREX
+SDK's `WORKFLOW.REX` hands TaskMan's figures to Fbench for its report.
+
 ## FLoad
 
 A GEM take on X11 `xload`: a resizable window with a scrolling CPU graph and the load average drawn as a horizontal line.

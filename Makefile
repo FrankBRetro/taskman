@@ -21,8 +21,8 @@ taskman: taskman.app
 fload: FLOAD/fload.app
 fpulse: FPULSE/fpulse.app
 
-taskman.app: taskman.c magsamp.h build.mk
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LIBS)
+taskman.app: taskman.c rxsdk.c rexxst.h magsamp.h build.mk
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ taskman.c rxsdk.c $(LIBS)
 	$(STRIP) $@
 
 FLOAD/fload.app: FLOAD/fload.c magsamp.h build.mk

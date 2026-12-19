@@ -953,6 +953,8 @@ static int bp_alive(unsigned long bp)
     return 0;
 }
 
+static void watch_tick(void);         /* STREX, below */
+
 static void sample(void)
 {
     long now = now_ms(), dt = now - last_sample_ms;
@@ -1078,6 +1080,8 @@ static void sample(void)
         ms_primed = 1;
         ms_tidy(bp_alive);
     }
+
+    watch_tick();                       /* STREX: programs being watched */
 
     h_usr[h_head] = cpu_usr;
     h_sys[h_head] = cpu_sys;
@@ -2459,7 +2463,7 @@ static const long rate_ms[NRATE] = { 500L, 1000L, 2000L, 5000L, 10000L, 15000L, 
 
 /* item strings live in static storage: the AES may write desk
  * accessory names into the Desk menu entries */
-#define TM_VERSION "1.0.0"                 /* one more on every commit */
+#define TM_VERSION "1.1.0"                 /* one more on every commit */
 
 /* the About box: a small dialog rather than an alert, which leaves a
    blank line under the text; here the OK button sits half a line below
@@ -2717,6 +2721,197 @@ static int menu_select(short title, short item)
 }
 
 /* ------------------------------------------------------------------ */
+/* STREX                                                               */
+/* ------------------------------------------------------------------ */
+
+/* The STREX port, TASKMAN.1 (STREX is the Atari's ARexx): scripts read
+ * the CPU and memory figures, and WATCH a program while they work, so
+ * its CPU use over a whole workflow can be reported (e.g. by Fbench).
+ * Figures are percentages with one decimal.  Optional at run time:
+ * without REXXD (or with STREX=OFF) there is no port. */
+#include "rexxst.h"
+
+static RxsPort *rx_port;
+
+#define MAXWATCH 4
+typedef struct {
+    char name[16];              /* "" free; else a name or a PID      */
+    short pid;                  /* -1: by name                        */
+    long n, sum, max, tsum;     /* permille: the program's, all tasks */
+} WATCH;
+static WATCH watch[MAXWATCH];
+
+static int name_match(const char *task, const char *want)
+{
+    /* EDWORD matches EDWORD, EDWORD.PRG, edword... */
+    for (; *want; task++, want++) {
+        char a = *task, b = *want;
+        if (a >= 'a' && a <= 'z') a -= 32;
+        if (b >= 'a' && b <= 'z') b -= 32;
+        if (a != b) return 0;
+    }
+    return *task == 0 || *task == '.';
+}
+
+/* the CPU of a program (all its processes), permille; -1 none running */
+static long prog_cpu(const char *name, short pid)
+{
+    long c = 0;
+    int i, any = 0;
+    for (i = 0; i < ntask; i++)
+        if (pid >= 0 ? tasks[i].pid == pid : name_match(tasks[i].name, name)) {
+            c += tasks[i].cpu;
+            any = 1;
+        }
+    return any ? c : -1;
+}
+
+/* every sample: what the watched programs used */
+static void watch_tick(void)
+{
+    int i;
+    for (i = 0; i < MAXWATCH; i++) {
+        WATCH *w = &watch[i];
+        long c;
+        if (!w->name[0]) continue;
+        c = prog_cpu(w->name, w->pid);
+        if (c < 0) c = 0;               /* not running: idle */
+        w->n++;
+        w->sum += c;
+        if (c > w->max) w->max = c;
+        w->tsum += cpu_usr + cpu_sys;
+    }
+}
+
+static WATCH *watch_find(const char *name)
+{
+    int i;
+    for (i = 0; i < MAXWATCH; i++)
+        if (watch[i].name[0] && name_match(watch[i].name, name) && strlen(watch[i].name) == strlen(name))
+            return &watch[i];
+    return NULL;
+}
+
+static char *pm(long v, char *o)        /* permille as "42.5" */
+{
+    sprintf(o, "%ld.%ld", v / 10, v % 10);
+    return o;
+}
+
+static char *rx_word(char **p)
+{
+    char *s = *p, *w;
+    while (*s == ' ' || *s == '\t') s++;
+    if (!*s) { *p = s; return NULL; }
+    if (*s == '"' || *s == '\'') {
+        char q = *s++;
+        w = s;
+        while (*s && *s != q) s++;
+    } else {
+        w = s;
+        while (*s && *s != ' ' && *s != '\t') s++;
+    }
+    if (*s) *s++ = 0;
+    *p = s;
+    return w;
+}
+
+static void watch_line(WATCH *w, char *buf)
+{
+    char a[12], b[12], c[12];
+    sprintf(buf, "%ld %s %s %s", w->n, pm(w->n ? w->sum / w->n : 0, a), pm(w->max, b),
+            pm(w->n ? w->tsum / w->n : 0, c));
+}
+
+static long tm_command(void *user, char *line, RxsResult *res)
+{
+    char *p = line, *cmd = rx_word(&p), *arg, buf[160], a[12], b[12], c[12];
+    int i;
+    (void)user;
+    if (!cmd) return RXS_RC_WARN;
+    for (i = 0; cmd[i]; i++) if (cmd[i] >= 'a' && cmd[i] <= 'z') cmd[i] -= 32;
+
+    if (!strcmp(cmd, "VERSION")) { rxs_set_result(res, "TaskMan " TM_VERSION, -1); return 0; }
+    if (!strcmp(cmd, "QUIT")) { quit_req = 1; return 0; }
+    if (!strcmp(cmd, "CPU")) {                  /* "total programs kernel" */
+        if (!cpu_avail) return RXS_RC_WARN;
+        sprintf(buf, "%s %s %s", pm(cpu_usr + cpu_sys, a), pm(cpu_usr, b), pm(cpu_sys, c));
+        rxs_set_result(res, buf, -1);
+        return 0;
+    }
+    if (!strcmp(cmd, "MEM")) {                  /* "used% freeST freeTT" (bytes) */
+        sprintf(buf, "%s %ld %ld", pm(mem_used_pm, a), free_st, free_tt);
+        rxs_set_result(res, buf, -1);
+        return 0;
+    }
+    if (!strcmp(cmd, "TASKS")) {                /* "pid name cpu;..." */
+        char *o = (char *)malloc(ntask * 32L + 1);
+        if (!o) return RXS_RC_ERROR;
+        o[0] = 0;
+        for (i = 0; i < ntask; i++) {
+            if (o[0]) strcat(o, ";");
+            sprintf(o + strlen(o), "%d %s %s", tasks[i].pid, tasks[i].name, pm(tasks[i].cpu, a));
+        }
+        rxs_set_result(res, o, -1);
+        free(o);
+        return 0;
+    }
+    if (!strcmp(cmd, "TASKCPU")) {              /* name or PID: its CPU now */
+        long v;
+        arg = rx_word(&p);
+        if (!arg) return RXS_RC_ERROR;
+        if (!cpu_avail) return RXS_RC_WARN;
+        v = arg[0] >= '0' && arg[0] <= '9' ? prog_cpu("", (short)atoi(arg)) : prog_cpu(arg, -1);
+        if (v < 0) return RXS_RC_ERROR;         /* not running */
+        rxs_set_result(res, pm(v, a), -1);
+        return 0;
+    }
+    if (!strcmp(cmd, "RATE")) {                 /* RATE [ms]: the sample period */
+        arg = rx_word(&p);
+        if (arg) {
+            long ms = atol(arg);
+            if (ms < 100 || ms > 10000) return RXS_RC_ERROR;
+            sample_ms = ms;
+            sync_menu();
+        }
+        sprintf(buf, "%ld", sample_ms);
+        rxs_set_result(res, buf, -1);
+        return 0;
+    }
+    if (!strcmp(cmd, "SAMPLE")) {               /* a sample now; RESULT as CPU */
+        sample();
+        sort_tasks();
+        if (!cpu_avail) return RXS_RC_WARN;
+        sprintf(buf, "%s %s %s", pm(cpu_usr + cpu_sys, a), pm(cpu_usr, b), pm(cpu_sys, c));
+        rxs_set_result(res, buf, -1);
+        return 0;
+    }
+    if (!strcmp(cmd, "WATCH")) {                /* WATCH name|PID: from now on */
+        WATCH *w;
+        arg = rx_word(&p);
+        if (!arg || strlen(arg) > 15) return RXS_RC_ERROR;
+        if (!cpu_avail) return RXS_RC_WARN;
+        if ((w = watch_find(arg)) == NULL)
+            for (i = 0; i < MAXWATCH && !w; i++) if (!watch[i].name[0]) w = &watch[i];
+        if (!w) return RXS_RC_WARN;             /* four at a time */
+        memset(w, 0, sizeof *w);
+        strcpy(w->name, arg);
+        w->pid = arg[0] >= '0' && arg[0] <= '9' ? (short)atoi(arg) : -1;
+        return 0;
+    }
+    if (!strcmp(cmd, "WATCHINFO") || !strcmp(cmd, "UNWATCH")) {
+        WATCH *w;                               /* "samples average peak all-average" */
+        arg = rx_word(&p);
+        if (!arg || (w = watch_find(arg)) == NULL) return RXS_RC_ERROR;
+        watch_line(w, buf);
+        if (cmd[0] == 'U') w->name[0] = 0;
+        rxs_set_result(res, buf, -1);
+        return 0;
+    }
+    return RXS_RC_FATAL;
+}
+
+/* ------------------------------------------------------------------ */
 /* Messages                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -2725,6 +2920,8 @@ static int handle_message(short *msg)
     int i;
     GRECT b;
 
+    if (rxs_message(rx_port, msg))              /* STREX: msg[3] isn't a window */
+        return 1;
     if (msg[0] == AP_TERM)
         return 0;
     if (msg[0] == MN_SELECTED)
@@ -2934,12 +3131,14 @@ int main(void)
     open_win(W_MHIST);
     open_win(W_MEM);
     open_win(W_CPU);
+    rx_port = rxs_open("TASKMAN", ap_id, tm_command, NULL);    /* TASKMAN.1 */
 
     next = now_ms() + sample_ms;
 
     while (running) {
         t = next - now_ms();
         if (t < 0) t = 0;
+        if (rxs_pending(rx_port)) t = 0;    /* script commands kept */
 
         ev = evnt_multi(MU_MESAG | MU_TIMER | MU_KEYBD | MU_BUTTON,
                         2, 1, 1,
@@ -2950,6 +3149,7 @@ int main(void)
 
         if (ev & MU_MESAG)
             running = handle_message(msg);
+        rxs_idle(rx_port);
         if (quit_req)
             running = 0;
 
@@ -2994,6 +3194,7 @@ int main(void)
         }
     }
 
+    rxs_close(rx_port);
     menu_on = 0;
     for (i = NWIN - 1; i >= 0; i--)
         close_win(i);
