@@ -22,7 +22,7 @@ All process information comes from `u:\proc`, so no `u:\kern` is needed. Kernel 
 
 Keys: `Ctrl+Q` quit, `Up`/`Down` select, `Delete` stop, `Tab` switch tab.
 
-### STREX scripting (TaskMan 1.1)
+### STREX scripting (TaskMan 1.2)
 
 TaskMan has a STREX port, `TASKMAN.1` (STREX is the Atari's ARexx), when
 STREX's `REXXD.PRG` is running; without it, or with `STREX=OFF` in the

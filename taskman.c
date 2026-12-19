@@ -2463,7 +2463,7 @@ static const long rate_ms[NRATE] = { 500L, 1000L, 2000L, 5000L, 10000L, 15000L, 
 
 /* item strings live in static storage: the AES may write desk
  * accessory names into the Desk menu entries */
-#define TM_VERSION "1.1.0"                 /* one more on every commit */
+#define TM_VERSION "1.2.0"                 /* one more on every commit */
 
 /* the About box: a small dialog rather than an alert, which leaves a
    blank line under the text; here the OK button sits half a line below
