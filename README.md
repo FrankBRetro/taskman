@@ -37,9 +37,11 @@ decimal; under MagiC they come from the sampler, as in the windows.
 | `TASKS` | `"pid name cpu;pid name cpu;..."` |
 | `TASKCPU name\|pid` | a program's CPU now (all its processes); rc 10 if not running |
 | `RATE [ms]` | the sample period (100-10000 ms); RESULT the period |
-| `WATCH name\|pid` | from now on, adds up a program's CPU at every sample (four at a time) |
-| `WATCHINFO name` | `"samples average peak all"`: the program's average and peak, and all programs' average |
+| `WATCH name\|pid` | from now on, adds up a program's CPU and memory at every sample (four at a time) |
+| `WATCHINFO name` | `"samples average peak all memavg mempeak memall mempeakall"`: the program's CPU average and peak, and all programs' CPU average (%); the program's memory, average and peak (KB); all memory in use, average and peak (%) |
 | `UNWATCH name` | as `WATCHINFO`, then stops watching |
+| `ICONIFY` | puts every window out of the way: the meters and graphs iconified (AES 4.1, MagiC, XaAES), the task list (and every window, where the AES can't iconify) closed |
+| `UNICONIFY` | brings back just the windows `ICONIFY` put away |
 | `VERSION`, `QUIT` | |
 
 `strex/TMWATCH.REX` watches a program for a number of seconds; the STREX

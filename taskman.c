@@ -1081,8 +1081,6 @@ static void sample(void)
         ms_tidy(bp_alive);
     }
 
-    watch_tick();                       /* STREX: programs being watched */
-
     h_usr[h_head] = cpu_usr;
     h_sys[h_head] = cpu_sys;
     h_head = (h_head + 1) % HIST;
@@ -1116,6 +1114,8 @@ static void sample(void)
         h_mused[idx] = mem_used_pm;
         h_mfree[idx] = 1000 - mem_used_pm;
     }
+
+    watch_tick();                       /* STREX: programs being watched */
 }
 
 /* ------------------------------------------------------------------ */
@@ -2085,6 +2085,32 @@ static void close_win(int i)
     sync_menu();
 }
 
+/* iconify window i into the rectangle given (WM_ICONIFY's, or STREX's
+ * ICONIFY), and back */
+static void iconify_win(int i, short x, short y, short w, short h)
+{
+    WIN *v = &wins[i];
+
+    if (v->fulled)
+        v->normal = v->prev, v->fulled = 0;
+    else
+        get_rect(v->h, WF_CURRXYWH, &v->normal);
+    v->iconified = 1;
+    v->ititle[0] = 0;
+    wind_set(v->h, WF_ICONIFY, x, y, w, h);
+    update_icon_title(i);
+}
+
+static void uniconify_win(int i, short x, short y, short w, short h)
+{
+    WIN *v = &wins[i];
+
+    v->iconified = 0;
+    wind_set(v->h, WF_UNICONIFY, x, y, w, h);
+    wind_set_str(v->h, WF_NAME, v->title);
+    gdirty[i] = 1;
+}
+
 /* ------------------------------------------------------------------ */
 /* Actions                                                             */
 /* ------------------------------------------------------------------ */
@@ -2732,12 +2758,17 @@ static int menu_select(short title, short item)
 #include "rexxst.h"
 
 static RxsPort *rx_port;
+/* windows STREX's ICONIFY put away: 1 iconified, 2 closed (UNICONIFY
+ * brings back just these) */
+static unsigned char rx_hidden[NWIN];
 
 #define MAXWATCH 4
 typedef struct {
     char name[16];              /* "" free; else a name or a PID      */
     short pid;                  /* -1: by name                        */
     long n, sum, max, tsum;     /* permille: the program's, all tasks */
+    long msum, mmax;            /* the program's memory, KB            */
+    long usum, umax;            /* all memory in use, permille         */
 } WATCH;
 static WATCH watch[MAXWATCH];
 
@@ -2766,6 +2797,17 @@ static long prog_cpu(const char *name, short pid)
     return any ? c : -1;
 }
 
+/* the memory of a program (all its processes), bytes */
+static long prog_mem(const char *name, short pid)
+{
+    long m = 0;
+    int i;
+    for (i = 0; i < ntask; i++)
+        if (pid >= 0 ? tasks[i].pid == pid : name_match(tasks[i].name, name))
+            m += tasks[i].mem;
+    return m;
+}
+
 /* every sample: what the watched programs used */
 static void watch_tick(void)
 {
@@ -2780,6 +2822,11 @@ static void watch_tick(void)
         w->sum += c;
         if (c > w->max) w->max = c;
         w->tsum += cpu_usr + cpu_sys;
+        c = prog_mem(w->name, w->pid) / 1024;
+        w->msum += c;
+        if (c > w->mmax) w->mmax = c;
+        w->usum += mem_used_pm;
+        if (mem_used_pm > w->umax) w->umax = mem_used_pm;
     }
 }
 
@@ -2816,11 +2863,15 @@ static char *rx_word(char **p)
     return w;
 }
 
+/* "samples cpu-average cpu-peak all-cpu-average mem-average mem-peak
+ * all-mem-average all-mem-peak": CPU and all memory in use in %, the
+ * program's memory in KB */
 static void watch_line(WATCH *w, char *buf)
 {
-    char a[12], b[12], c[12];
-    sprintf(buf, "%ld %s %s %s", w->n, pm(w->n ? w->sum / w->n : 0, a), pm(w->max, b),
-            pm(w->n ? w->tsum / w->n : 0, c));
+    char a[12], b[12], c[12], e[12], f[12];
+    sprintf(buf, "%ld %s %s %s %ld %ld %s %s", w->n, pm(w->n ? w->sum / w->n : 0, a), pm(w->max, b),
+            pm(w->n ? w->tsum / w->n : 0, c), w->n ? w->msum / w->n : 0L, w->mmax,
+            pm(w->n ? w->usum / w->n : 0, e), pm(w->umax, f));
 }
 
 static long tm_command(void *user, char *line, RxsResult *res)
@@ -2899,6 +2950,37 @@ static long tm_command(void *user, char *line, RxsResult *res)
         w->pid = arg[0] >= '0' && arg[0] <= '9' ? (short)atoi(arg) : -1;
         return 0;
     }
+    if (!strcmp(cmd, "ICONIFY")) {              /* every window out of the way */
+        short ox, oy, ow, oh;
+        int n = 0;
+        /* icons in a row from the desktop's bottom right, the size the
+         * AES gives them (a 72 x 72 work area under a title bar) */
+        wind_calc(WC_BORDER, NAME, 0, 0, 72, 72, &ox, &oy, &ow, &oh);
+        for (i = 0; i < NWIN; i++) {
+            if (wins[i].h < 0 || wins[i].iconified || rx_hidden[i])
+                continue;
+            if (can_iconify && iconifiable(i)) {
+                n++;
+                iconify_win(i, desk.g_x + desk.g_w - n * ow, desk.g_y + desk.g_h - oh, ow, oh);
+                rx_hidden[i] = 1;
+            } else {                            /* the task list, or no WF_ICONIFY */
+                close_win(i);
+                rx_hidden[i] = 2;
+            }
+        }
+        return 0;
+    }
+    if (!strcmp(cmd, "UNICONIFY")) {            /* back as ICONIFY found them */
+        for (i = 0; i < NWIN; i++) {
+            if (rx_hidden[i] == 1 && wins[i].h >= 0 && wins[i].iconified)
+                uniconify_win(i, wins[i].normal.g_x, wins[i].normal.g_y,
+                              wins[i].normal.g_w, wins[i].normal.g_h);
+            else if (rx_hidden[i] == 2 && wins[i].h < 0)
+                open_win(i);
+            rx_hidden[i] = 0;
+        }
+        return 0;
+    }
     if (!strcmp(cmd, "WATCHINFO") || !strcmp(cmd, "UNWATCH")) {
         WATCH *w;                               /* "samples average peak all-average" */
         arg = rx_word(&p);
@@ -2940,22 +3022,12 @@ static int handle_message(short *msg)
     case WM_ALLICONIFY:             /* treated as iconifying this window */
         if (!iconifiable(i) || wins[i].iconified)
             break;
-        if (wins[i].fulled)
-            wins[i].normal = wins[i].prev, wins[i].fulled = 0;
-        else
-            get_rect(msg[3], WF_CURRXYWH, &wins[i].normal);
-        wins[i].iconified = 1;
-        wins[i].ititle[0] = 0;
-        wind_set(msg[3], WF_ICONIFY, msg[4], msg[5], msg[6], msg[7]);
-        update_icon_title(i);
+        iconify_win(i, msg[4], msg[5], msg[6], msg[7]);
         break;
     case WM_UNICONIFY:
         if (!wins[i].iconified)
             break;
-        wins[i].iconified = 0;
-        wind_set(msg[3], WF_UNICONIFY, msg[4], msg[5], msg[6], msg[7]);
-        wind_set_str(msg[3], WF_NAME, wins[i].title);
-        gdirty[i] = 1;
+        uniconify_win(i, msg[4], msg[5], msg[6], msg[7]);
         break;
     case WM_TOPPED:
         wind_set(msg[3], WF_TOP, 0, 0, 0, 0);
