@@ -51,7 +51,10 @@ ifeq ($(CPU),-mcpu=5475)
 LIBSUB ?= m5475
 endif
 CMLIB    = $(LIBCMINI)/lib$(if $(LIBSUB),/$(LIBSUB))
+# libcmini's 68020-60 library has no crt0.o of its own: its 68000 one
+# (plain 68000 start-up code) serves
+CRT0    := $(firstword $(wildcard $(CMLIB)/crt0.o) $(LIBCMINI)/lib/crt0.o)
 CFLAGS  += -I$(LIBCMINI)/include
-LDFLAGS += -nostdlib $(CMLIB)/crt0.o -L$(CMLIB)
+LDFLAGS += -nostdlib $(CRT0) -L$(CMLIB)
 LIBS    += -lcmini -lgcc -lcmini
 endif
