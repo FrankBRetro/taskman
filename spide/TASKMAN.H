@@ -24,7 +24,18 @@ typedef struct
     short *past_user, *past_sys;
 } CPU;
 
+enum { LEVELS = 6 };
+
+typedef struct
+{
+    short nice;
+    const char *name;
+} LEVEL;
+
 /* KERNEL.C */
+extern const LEVEL level[LEVELS];               /* the priorities that have a name in SpriNT's process menu */
+int level_of(int nice);                         /* -1: it has no name */
+int set_nice(const PROC *p, int nice);          /* with all its threads; 0: the kernel does not allow it */
 extern PROC *procs;
 extern int nprocs, ncpus, at, samples, no_kernel;             /* at: where the next sample goes in the graphs */
 extern CPU cpus[MOST_CPU];

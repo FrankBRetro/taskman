@@ -9,6 +9,7 @@ init app_start
 with hints keyboard themes looks glass
 file "MAIN.FRM"
 file "ABOUT.FRM"
+file "PRIORITY.FRM"
 file "MAIN.C"
 file "KERNEL.C"
 file "DRAW.C"
@@ -21,6 +22,7 @@ menu "Program"
  line
  item "More important\t^U" click=m_up
  item "Less important\t^D" click=m_down
+ item "Priority...\t^R" click=m_prio
 menu "Show"
  item "Processes\tF1" click=m_procs
  item "Processors\tF2" click=m_cpus

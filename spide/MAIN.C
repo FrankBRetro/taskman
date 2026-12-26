@@ -2,6 +2,7 @@
 #include "TASKMAN.H"
 #include <easy.h>
 #include <tos.h>
+#include <tablelow.h>
 
 int hide_system, interval = 1000;
 
@@ -38,6 +39,19 @@ static int wanted(const PROC *p)
     return strstr(b, a) != NULL;
 }
 
+static void nice_text(int nice, char *b)
+{
+    int i = level_of(nice);
+    if (i >= 0)
+    {
+        strcpy(b, level[i].name);
+    }
+    else
+    {
+        sprintf(b, "%+d", nice);
+    }
+}
+
 static void cell(const PROC *p, int column, char *b)
 {
     long t;
@@ -66,8 +80,47 @@ static void cell(const PROC *p, int column, char *b)
             sprintf(b, "%ld", (p->mem + 1023) / 1024);
             break;
         default:
-            sprintf(b, "%d", p->nice);
+            nice_text(p->nice, b);
     }
+}
+
+/* by the figures, and not by what is written: "Idle" is less than "Low" */
+static int order(const ROW *a, const ROW *b, int column, int down)
+{
+    const PROC *p = proc_of((int)a->tag), *q = proc_of((int)b->tag);
+    long v = 0;
+    if (!p || !q)
+    {
+        return 0;
+    }
+    switch (column)
+    {
+        case NAME_:
+            v = stricmp(p->pid ? p->name : "(kernel)", q->pid ? q->name : "(kernel)");
+            break;
+        case PID_:
+            v = p->pid - q->pid;
+            break;
+        case PARENT_:
+            v = p->parent - q->parent;
+            break;
+        case STATE_:
+            v = p->state - q->state;
+            break;
+        case CPU_:
+            v = p->load - q->load;
+            break;
+        case TIME_:
+            v = run_time(p) - run_time(q);
+            break;
+        case MEM_:
+            v = p->mem - q->mem;
+            break;
+        default:
+            v = q->nice - p->nice;              /* the more urgent one is the greater one */
+    }
+    v = down ? -v : v;
+    return v < 0 ? -1 : v > 0 ? 1 : p->pid - q->pid;
 }
 
 /* only what is different is written, so that the choice and the place stay as they are */
@@ -75,6 +128,10 @@ static void show_list(void)
 {
     char b[40], old[40], row[200];
     int i, k, column, down = 1, changed = 0;
+    if (main_list.data)
+    {
+        ((TABLE *)main_list.data)->order = order;
+    }
     for (i = table_rows(&main_list) - 1; i >= 0; i--)
     {
         PROC *p = proc_of((int)table_tag(&main_list, i));
@@ -157,6 +214,7 @@ void on_list(FORM *f, CONTROL *c)
     menu_enable(&menu_m_kill, on);
     menu_enable(&menu_m_up, on);
     menu_enable(&menu_m_down, on);
+    menu_enable(&menu_m_prio, on);
 }
 
 /* ---- once in a while ---- */
@@ -304,8 +362,75 @@ static void nicer(int by)
         PROC *p = proc_of(pid[i]);
         if (p && p->nice + by >= -20 && p->nice + by <= 20)
         {
-            bad += Prenice(pid[i], by) < -20;
+            bad += !set_nice(p, p->nice + by);
         }
+    }
+    if (bad)
+    {
+        app_say("The kernel does not allow that.");
+    }
+    take();
+}
+
+/* the dialog for it */
+static void show_nice(int nice)
+{
+    static CONTROL *const radio[LEVELS] = { &prio_l0, &prio_l1, &prio_l2, &prio_l3, &prio_l4, &prio_l5 };
+    char b[12];
+    int i;
+    for (i = 0; i < LEVELS; i++)
+    {
+        ctl_set(radio[i], i == level_of(nice));
+    }
+    sprintf(b, nice ? "%+d" : "%d", nice);
+    ctl_set_text(&prio_number, b);
+}
+
+void on_prio_level(FORM *f, CONTROL *c)
+{
+    (void)f;
+    ctl_set(&prio_value, level[c->tag].nice);
+    show_nice(level[c->tag].nice);
+}
+
+void on_prio_slide(FORM *f, CONTROL *c)
+{
+    (void)f;
+    show_nice((int)ctl_value(c));
+}
+
+static void ask_nice(void)
+{
+    short pid[64];
+    char b[80], now[16];
+    int i, n = picked(pid, 64), bad = 0, nice;
+    PROC *p = n ? proc_of(pid[0]) : NULL;
+    if (!p)
+    {
+        return;
+    }
+    nice = p->nice < -20 ? -20 : p->nice > 20 ? 20 : p->nice;
+    nice_text(p->nice, now);
+    if (n > 1)
+    {
+        sprintf(b, "%d programs", n);
+    }
+    else
+    {
+        sprintf(b, "%.19s (%d), now %s", p->name, p->pid, now);
+    }
+    ctl_set_text(&prio_who, b);
+    ctl_set(&prio_value, nice);
+    show_nice(nice);
+    if (!form_modal(&frm_prio))
+    {
+        return;
+    }
+    nice = (int)ctl_value(&prio_value);
+    for (i = 0; i < n; i++)
+    {
+        p = proc_of(pid[i]);
+        bad += p && !set_nice(p, nice);
     }
     if (bad)
     {
@@ -393,6 +518,7 @@ DO(m_stop, end_it(0))
 DO(m_kill, end_it(1))
 DO(m_up, nicer(-1))
 DO(m_down, nicer(1))
+DO(m_prio, ask_nice())
 DO(m_procs, ctl_set(&main_page, 0); show_all())
 DO(m_cpus, ctl_set(&main_page, 1); show_all())
 DO(m_mem, ctl_set(&main_page, 2); show_all())

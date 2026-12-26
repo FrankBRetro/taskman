@@ -1,5 +1,5 @@
 """TaskMan for SpriNTtoMac on the simulated Atari of the spasm project, with a made-up U:\\KERN: run.py SPASM TASKMAN.PRG [test...]"""
-import glob, os, shutil, subprocess, sys, tempfile, unittest
+import glob, os, shutil, struct, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fake
 
@@ -63,6 +63,19 @@ class Tests(App):
         out = self.run_('expect FFRACT\nclicktext MSHELL\nkey ^S\nclicktext DOZE\nkey ^K\nexpect Kill MSHELL (12) and\nclicktext Yes\nidle\nkey ^U\nkey ^D\nhost rm -r KERN/9\nidle 2\nabsent FFRACT\nexpect 7 programs\nkey ^Q\n')
         for x in 'PKILL 12 15', 'PKILL 12 9', 'PKILL 15 9', 'PRENICE 15 -1', 'PRENICE 15 1':
             self.assertIn(x, out)
+
+    THREADS = b''.join(struct.pack('>hhhcbLLL16shhhh', pid, tgid, 4, b'S', -1, 0, 0, 0, name, nice, 0, 0, 0) for pid, tgid, name, nice in
+                       ((9, 9, b'FFRACT', 5), (31, 9, b'FFRACT', 8), (32, 9, b'FFRACT', 20), (15, 15, b'DOZE', -2)))
+
+    def test_priority(self):                    # by name, as SpriNT's process menu has it, or a number with its sign; every thread gets it
+        ask = 'expect +5\nexpect -2\nexpect Normal\nclicktext FFRACT\nkey ^R\nidle\nexpect FFRACT (9), now +5\nshot p.ppm\nclicktext Idle\nidle\nexpect +20\nshot q.ppm\nclicktext OK\nidle\nkey ^Q\n'
+        out = self.run_(ask)
+        self.assertEqual([x for x in out.split('\n') if 'PRENICE' in x], ['PRENICE 9 15'])
+        self.put('SPRLIST', self.THREADS)
+        out = self.run_(ask)
+        self.assertEqual([x for x in out.split('\n') if 'PRENICE' in x], ['PRENICE 9 15', 'PRENICE 31 12'])
+        out = self.run_('expect +5\nclicktext FFRACT\nkey ^R\nidle\nclicktext Low\nidle\nclicktext Cancel\nidle\nkey ^Q\n')
+        self.assertNotIn('PRENICE', out)
 
     def test_pages(self):                       # on every kind of screen
         for env in self.MODES + ({'EMU_COLOURS': 256},):

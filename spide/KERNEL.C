@@ -9,6 +9,8 @@
 #include <tos.h>
 #include <ctype.h>
 
+long gemdos_call(int number, const char *kinds, ...);          /* kinds: a letter for each argument, w or l */
+
 PROC *procs;
 int nprocs, ncpus = 1, at, samples, no_kernel;
 CPU cpus[MOST_CPU];
@@ -16,6 +18,8 @@ short past_mem[PAST];
 long mem_all, mem_free;
 char load_average[40];
 short all_user, all_sys;
+
+const LEVEL level[LEVELS] = { { -20, "Real time" }, { -12, "Urgent" }, { -6, "Display" }, { 0, "Normal" }, { 8, "Low" }, { 20, "Idle" } };
 
 static int room;
 
@@ -88,6 +92,56 @@ int is_system(const PROC *p)
 long run_time(const PROC *p)
 {
     return (p->user + p->sys) / 200;
+}
+
+/* ---- the priority ---- */
+
+int level_of(int nice)
+{
+    int i;
+    for (i = 0; i < LEVELS; i++)
+    {
+        if (level[i].nice == nice)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* what SpriNT's spr_list(1, ...) gives for each process and each thread */
+typedef struct
+{
+    short pid, tgid, parent;                    /* tgid: the process that a thread belongs to */
+    char state, cpu;
+    unsigned long user, sys, mem;
+    char name[16];
+    short nice, reserved[3];
+} LISTED;
+
+/* Prenice() returns the priority, which is not below -20: errors are */
+static int add_nice(int pid, int by)
+{
+    return !by || Prenice(pid, by) >= -20;
+}
+
+/* Prenice() is for one thread, so each of them gets it */
+int set_nice(const PROC *p, int nice)
+{
+    enum { MOST = 200 };
+    LISTED *v = malloc(MOST * sizeof(LISTED));
+    long i, n = v ? gemdos_call(0x1fe, "wlw", 1, (long)v, MOST) : -1;
+    int found = 0, ok = 1;
+    for (i = 0; i < n && i < MOST; i++)
+    {
+        if (v[i].tgid == p->pid)
+        {
+            found = 1;
+            ok &= add_nice(v[i].pid, nice - v[i].nice);
+        }
+    }
+    free(v);
+    return found ? ok : add_nice(p->pid, nice - p->nice);
 }
 
 /* ---- the processors ---- how many ticks have gone by since the last time */
