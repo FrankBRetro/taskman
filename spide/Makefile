@@ -14,14 +14,18 @@ LIB     = $(abspath $(SPASM))/lib
 SRC     = $(wildcard *.C *.H *.FRM *.IMG) TASKMAN.PRJ
 STACK   = 32768
 
-all: TASKMAN.PRG
+# another processor, and another place:  make SPIDE_CPU=68000 SPIDE=/some/where/NAME.PRG
+SPIDE_CPU = 68030
+SPIDE     = TASKMAN.PRG
 
-TASKMAN.PRG: $(SRC) $(wildcard $(LIB)/*.c $(LIB)/*.h)
+all: $(SPIDE)
+
+$(SPIDE): $(SRC) $(wildcard $(LIB)/*.c $(LIB)/*.h)
 	@$(MAKE) -s -C $(SPASM) tools library
 	@mkdir -p build
 	@cp $(SRC) build/
 	cd build && $(BIN)/spform "-L$(LIB)" TASKMAN.PRJ
-	cd build && $(BIN)/spcc -m68030 @BUILD.RSP
+	cd build && $(BIN)/spcc -m$(SPIDE_CPU) @BUILD.RSP
 	$(BIN)/spasm -quiet -nosym -DSTACK=$(STACK) -Ftos -tos-flags=7 -o $@ build/BUILD.S
 	@ls -l $@
 
