@@ -1,0 +1,49 @@
+/* TaskMan for SpriNTtoMac, made with SpIDE. Copyright (c) 2026 Francis C Bullen. SPDX-License-Identifier: MIT (see LICENSE) */
+#ifndef TASKMAN_H
+#define TASKMAN_H
+#include "FORMS.H"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { MOST_CPU = 16, PAST = 600 };             /* processors; samples that the graphs remember */
+
+typedef struct
+{
+    short pid, parent, nice, load;              /* load: thousandths of one processor */
+    char name[20], state;
+    unsigned long user, sys, before;            /* ticks of 5 ms; before: both, the last time */
+    long mem;                                   /* bytes */
+    short seen, is_new;
+} PROC;
+
+typedef struct
+{
+    unsigned long user, sys, idle;
+    short now_user, now_sys;                    /* thousandths */
+    short *past_user, *past_sys;
+} CPU;
+
+/* KERNEL.C */
+extern PROC *procs;
+extern int nprocs, ncpus, at, samples, no_kernel;             /* at: where the next sample goes in the graphs */
+extern CPU cpus[MOST_CPU];
+extern short past_mem[PAST];
+extern long mem_all, mem_free;                  /* KB */
+extern char load_average[40];
+extern short all_user, all_sys;                 /* of the whole machine, thousandths */
+void sample(void);
+PROC *proc_of(int pid);
+int is_system(const PROC *p);
+long run_time(const PROC *p);                   /* seconds */
+
+/* MAIN.C */
+extern int hide_system, interval;               /* thousandths of a second */
+void take(void);                                /* a sample, and all is shown again */
+void set_interval(int ms);
+char *permille(int v, char *b);                 /* "42.5" */
+
+/* DRAW.C, PORT.C */
+void port_open(void);
+void watch_tick(void);
+#endif

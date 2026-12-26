@@ -1,0 +1,303 @@
+/* What the kernel tells: SpriNT has it as texts below U:\KERN, so nothing has to be read out of its memory.
+ *   U:\KERN\CPUS          "cpu0 user system idle", a line for each processor, in ticks of 5 ms
+ *   U:\KERN\MEMINFO       "MemTotal: 1062912 kB", "MemFree:  ..."
+ *   U:\KERN\LOADAVG       "0.12 0.30 0.21 1/23 45"
+ *   U:\KERN\23\STAT       as in Linux: pid (name) state parent ... user system ... nice ... memory
+ * Copyright (c) 2026 Francis C Bullen. SPDX-License-Identifier: MIT (see LICENSE) */
+#include "TASKMAN.H"
+#include <folder.h>
+#include <tos.h>
+#include <ctype.h>
+
+PROC *procs;
+int nprocs, ncpus = 1, at, samples, no_kernel;
+CPU cpus[MOST_CPU];
+short past_mem[PAST];
+long mem_all, mem_free;
+char load_average[40];
+short all_user, all_sys;
+
+static int room;
+
+/* a small text; 0: there is none */
+static int text_of(const char *path, char *b, int size)
+{
+    int h = (int)Fopen(path, 0);
+    long n;
+    if (h < 0)
+    {
+        return 0;
+    }
+    n = Fread(h, size - 1, b);
+    Fclose(h);
+    b[n > 0 ? n : 0] = 0;
+    return n > 0;
+}
+
+static unsigned long number(char **s)
+{
+    unsigned long v = 0;
+    while (**s == ' ' || **s == '\t')
+    {
+        ++*s;
+    }
+    if (**s == '-')
+    {
+        ++*s;
+        return -number(s);
+    }
+    while (isdigit(**s))
+    {
+        v = v * 10 + *(*s)++ - '0';
+    }
+    return v;
+}
+
+PROC *proc_of(int pid)
+{
+    int i;
+    for (i = 0; i < nprocs; i++)
+    {
+        if (procs[i].pid == pid)
+        {
+            return &procs[i];
+        }
+    }
+    return NULL;
+}
+
+/* the kernel, the AES and what belongs to them */
+int is_system(const PROC *p)
+{
+    static const char *const names[] = { "AESSYS", "AESMT", "AES41", "AES", "XAAES", "ALERT", "SPRINT", "MINT", "INIT", NULL };
+    int i;
+    if (!p->pid)
+    {
+        return 1;
+    }
+    for (i = 0; names[i]; i++)
+    {
+        if (!stricmp(p->name, names[i]))
+        {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+long run_time(const PROC *p)
+{
+    return (p->user + p->sys) / 200;
+}
+
+/* ---- the processors ---- how many ticks have gone by since the last time */
+
+static long read_cpus(void)
+{
+    static char b[1000];
+    char *s = b;
+    int i;
+    long ticks = 0;
+    unsigned long user = 0, sys = 0, all = 0;
+    if (!text_of("U:\\KERN\\CPUS", b, sizeof b))
+    {
+        no_kernel = 1;
+        return 0;
+    }
+    no_kernel = 0;
+    for (i = 0; i < MOST_CPU && !strncmp(s, "cpu", 3); i++)
+    {
+        CPU *c = &cpus[i];
+        unsigned long u, y, d, du, dy, di, sum;
+        s += strcspn(s, " ");
+        u = number(&s);
+        y = number(&s);
+        d = number(&s);
+        s += strcspn(s, "\n");
+        s += *s != 0;
+        du = u - c->user;
+        dy = y - c->sys;
+        di = d - c->idle;
+        c->user = u;
+        c->sys = y;
+        c->idle = d;
+        sum = du + dy + di;
+        if (!samples || !sum)
+        {
+            sum = 1;
+            du = dy = 0;
+        }
+        c->now_user = du * 1000 / sum;
+        c->now_sys = dy * 1000 / sum;
+        user += du;
+        sys += dy;
+        all += sum;
+        ticks = !i ? sum : ticks;
+        if (!c->past_user)
+        {
+            c->past_user = calloc(2 * PAST, sizeof(short));
+            if (!c->past_user)
+            {
+                break;
+            }
+            c->past_sys = c->past_user + PAST;
+        }
+        c->past_user[at] = c->now_user;
+        c->past_sys[at] = c->now_sys;
+    }
+    ncpus = i > 0 ? i : 1;
+    all_user = all ? user * 1000 / all : 0;
+    all_sys = all ? sys * 1000 / all : 0;
+    return ticks;
+}
+
+/* ---- the processes ---- */
+
+static PROC *more(void)
+{
+    if (nprocs == room)
+    {
+        PROC *p = realloc(procs, (room + 32) * sizeof(PROC));
+        if (!p)
+        {
+            return NULL;
+        }
+        procs = p;
+        room += 32;
+    }
+    memset(&procs[nprocs], 0, sizeof(PROC));
+    procs[nprocs].is_new = 1;
+    return &procs[nprocs++];
+}
+
+/* 23 (NAME) S 1 pgrp session 0 -1 0 0 0 0 0 user sys chuser chsys priority nice 1 0 start memory pages */
+static void one(int pid, long ticks)
+{
+    char path[40], b[400], name[20], *s, *e;
+    PROC *p;
+    int i;
+    unsigned long spent;
+    sprintf(path, "U:\\KERN\\%d\\STAT", pid);
+    if (!text_of(path, b, sizeof b) || (s = strchr(b, '(')) == NULL || (e = strrchr(b, ')')) == NULL)
+    {
+        return;
+    }
+    *e = 0;
+    sprintf(name, "%.19s", s + 1);
+    p = proc_of(pid);
+    if (p && strcmp(p->name, name))             /* the number has been given to another one */
+    {
+        memset(p, 0, sizeof *p);
+        p->is_new = 1;
+    }
+    p = p ? p : more();
+    if (!p)
+    {
+        return;
+    }
+    strcpy(p->name, name);
+    p->pid = pid;
+    p->seen = 1;
+    s = e + 1;
+    s += strspn(s + 1, " ") + 1;
+    p->state = *s;
+    s += *s != 0;
+    p->parent = number(&s);
+    for (i = 0; i < 9; i++)
+    {
+        number(&s);
+    }
+    p->user = number(&s);
+    p->sys = number(&s);
+    for (i = 0; i < 3; i++)
+    {
+        number(&s);
+    }
+    p->nice = (short)number(&s);
+    for (i = 0; i < 3; i++)
+    {
+        number(&s);
+    }
+    p->mem = number(&s);
+    spent = p->user + p->sys;
+    p->load = p->is_new || ticks <= 0 || spent < p->before ? 0 : (spent - p->before) * 1000 / ticks;
+    p->load = p->load > 1000 ? 1000 : p->load;
+    p->before = spent;
+    p->is_new = 0;
+}
+
+static void read_procs(long ticks)
+{
+    FILEINFO *v = NULL;
+    int i, k, n = folder_read("U:\\KERN\\*.*", &v);
+    for (i = 0; i < nprocs; i++)
+    {
+        procs[i].seen = 0;
+    }
+    for (i = 0; i < n; i++)
+    {
+        if (isdigit(*v[i].name))
+        {
+            one(atoi(v[i].name), ticks);
+        }
+    }
+    free(v);
+    for (i = k = 0; i < nprocs; i++)
+    {
+        if (procs[i].seen)
+        {
+            if (i != k)
+            {
+                procs[k] = procs[i];
+            }
+            k++;
+        }
+    }
+    nprocs = k;
+}
+
+/* ---- all of it ---- */
+
+static long after(const char *b, const char *word)
+{
+    char *s = strstr(b, word);
+    if (!s)
+    {
+        return 0;
+    }
+    s += strlen(word);
+    return number(&s);
+}
+
+void sample(void)
+{
+    char b[300];
+    long ticks = read_cpus();
+    if (no_kernel)
+    {
+        return;
+    }
+    read_procs(ticks);
+    if (text_of("U:\\KERN\\MEMINFO", b, sizeof b))
+    {
+        mem_all = after(b, "MemTotal:");
+        mem_free = after(b, "MemFree:");
+    }
+    past_mem[at] = mem_all > 1000 ? (mem_all - mem_free) / (mem_all / 1000) : 0;
+    past_mem[at] = past_mem[at] > 1000 ? 1000 : past_mem[at];
+    if (text_of("U:\\KERN\\LOADAVG", b, sizeof b))
+    {
+        char *s = b;
+        int i;
+        for (i = 0; i < 3; i++)
+        {
+            s += strcspn(s, " ");
+            s += *s == ' ';
+        }
+        s[s > b ? -1 : 0] = 0;
+        sprintf(load_average, "%.39s", b);
+    }
+    at = (at + 1) % PAST;
+    samples += samples < PAST;
+    watch_tick();
+}

@@ -1,0 +1,39 @@
+; TaskMan for SpriNTtoMac is a SpIDE project
+project "TaskMan"
+version "2.0"
+type c
+forms 1
+kind form
+multitask 1
+init app_start
+with hints keyboard themes looks glass
+file "MAIN.FRM"
+file "ABOUT.FRM"
+file "MAIN.C"
+file "KERNEL.C"
+file "DRAW.C"
+file "PORT.C"
+menu "File"
+ item "Quit\t^Q" click=m_quit
+menu "Program"
+ item "Stop\t^S" click=m_stop
+ item "Kill...\t^K" click=m_kill
+ line
+ item "More important\t^U" click=m_up
+ item "Less important\t^D" click=m_down
+menu "Show"
+ item "Processes\tF1" click=m_procs
+ item "Processors\tF2" click=m_cpus
+ item "Memory\tF3" click=m_mem
+ line
+ item "Without the system\t^H" click=m_system
+ item "Hold the display\t^P" click=m_hold
+menu "Rate"
+ item "Half a second" click=m_r500
+ item "Second" click=m_r1000
+ item "2 seconds" click=m_r2000
+ item "5 seconds" click=m_r5000
+ item "10 seconds" click=m_r10000
+menu "Window"
+ item "Theme..." click=theme_choose
+ item "Show hints" click=hints_menu

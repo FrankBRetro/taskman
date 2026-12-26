@@ -1,0 +1,93 @@
+"""TaskMan for SpriNTtoMac on the simulated Atari of the spasm project, with a made-up U:\\KERN: run.py SPASM TASKMAN.PRG [test...]"""
+import glob, os, shutil, subprocess, sys, tempfile, unittest
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fake
+
+SPASM, PRG = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+NAME = os.path.basename(PRG)
+WORK = tempfile.mkdtemp(prefix='gem')
+EMU = os.path.join(WORK, 'emu68')
+
+
+class App(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp(dir=WORK)
+        os.mkdir(os.path.join(self.d, 'CLIPBRD'))
+        shutil.copy(PRG, os.path.join(self.d, NAME))
+
+    def put(self, n, s):
+        p = os.path.join(self.d, n)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'wb') as f:
+            f.write(s if isinstance(s, bytes) else s.replace('\n', '\r\n').encode('latin-1'))
+
+    def get(self, n, how='latin-1'):
+        with open(os.path.join(self.d, n), 'rb') as f:
+            s = f.read()
+        return s.decode(how).replace('\r\n', '\n') if how else s
+
+    def there(self, n):
+        return os.path.exists(os.path.join(self.d, n))
+
+    def run_(self, script, *args, multi=True, limit=9000, **env):
+        self.put('../s', script)
+        e = dict(os.environ, EMU_LONG='1', **{k: str(v) for k, v in env.items()})
+        if multi:
+            e.update(EMU_MULTI='1', EMU_MINT='1')
+        r = subprocess.run([EMU, '-max', str(limit), '-gem', '../s', NAME, *args], cwd=self.d, env=e, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+        out = r.stdout.decode('latin-1')
+        for p in glob.glob(os.path.join(self.d, '*.ppm')):
+            if os.environ.get('SHOTS'):
+                shutil.copy(p, os.path.join(os.environ['SHOTS'], self._testMethodName + '-' + os.path.basename(p)))
+            os.remove(p)
+        self.assertEqual(r.returncode, 0, out)
+        self.assertNotIn('left open', out)
+        return out
+
+    MODES = {}, {'EMU_MONO': 1}, {'EMU_FONT': '8x8'}, {'EMU_FONT': '10x20'}
+
+
+class Tests(App):
+    def setUp(self):
+        super().setUp()
+        fake.write(self.d)
+        fake.write(os.path.join(self.d, 'NEXT'), 1)
+
+    NEXT = 'host cp -r NEXT/KERN/. KERN\nidle 2\n'      # what the kernel says a moment later
+
+    def test_list(self):                        # the share of one processor, sorting, a filter, without the system
+        self.run_('expect FFRACT\nexpect 8 processors, 0.0\n' + self.NEXT.replace('idle 2\n', 'until 91.0\n') + 'shot a.ppm\nkey D\nkey O\nidle\nexpect DOZE\nabsent FFRACT\nkey Esc\nidle\nexpect FFRACT\nexpect (kernel)\nkey ^H\nidle\nabsent (kernel)\nabsent AESSYS\nexpect EMUDESK\nkey ^Q\n')
+        self.run_('expect FFRACT\nabsent (kernel)\nkey ^Q\n')
+
+    def test_programs(self):                    # they come and go; one is asked to end, one is killed, one gets more of the processor
+        out = self.run_('expect FFRACT\nclicktext MSHELL\nkey ^S\nclicktext DOZE\nkey ^K\nexpect Kill MSHELL (12) and\nclicktext Yes\nidle\nkey ^U\nkey ^D\nhost rm -r KERN/9\nidle 2\nabsent FFRACT\nexpect 7 programs\nkey ^Q\n')
+        for x in 'PKILL 12 15', 'PKILL 12 9', 'PKILL 15 9', 'PRENICE 15 -1', 'PRENICE 15 1':
+            self.assertIn(x, out)
+
+    def test_pages(self):                       # on every kind of screen
+        for env in self.MODES + ({'EMU_COLOURS': 256},):
+            with self.subTest(**env):
+                self.run_('expect FFRACT\n' + self.NEXT + 'key F2\nidle\nexpect 8: \nshot b.ppm\nkey F3\nidle\nexpect free of 1038\nexpect DOZE\nshot c.ppm\nkey F1\nexpect FFRACT\nkey ^Q\n', **env)
+
+    def test_hold(self):
+        self.run_('expect FFRACT\nkey ^P\nhost rm -r KERN/9\nidle 3\nexpect FFRACT\nkey ^P\nidle 2\nabsent FFRACT\nmenu Rate|5 sec\nkey ^Q\n')
+        self.assertIn('5000', self.get('TASKMAN.INF'))
+
+    def test_port(self):
+        self.run_('expect FFRACT\nrexx 0 WATCH DOZE\nhost cp -r NEXT/KERN/. KERN\nrexx 0 SAMPLE\nrexx 0 CPUS\nresult 85.0 75.0 10.0\nrexx 0 MEM\nresult 35.0 691000 1062912\nrexx 0 TASKCPU DOZE\nresult =91.0\nrexx 10 TASKCPU NOBODY\nrexx 0 TASKS\nresult 9 FFRACT 91.0\n'
+                  'rexx 0 RATE 2000\nrexx 0 RATE\nresult =2000\nrexx 10 RATE 5\nrexx 0 UNWATCH DOZE\nresult 91.0\nrexx 10 WATCHINFO DOZE\nrexx 10 KILL 99\nrexx 0 STOP 12\nrexx 0 QUIT\n', EMU_REXX=1)
+
+    def test_no_sprint(self):
+        shutil.rmtree(os.path.join(self.d, 'KERN'))
+        self.run_('expect needs SpriNT\nkey ^Q\n')
+
+
+if __name__ == '__main__':
+    subprocess.run(['cc', '-O2', '-w', '-o', EMU, *glob.glob(SPASM + '/tests/emu/*.c'), '-lm'], check=True)
+    names = [a if '.' in a else 'Tests.' + a for a in sys.argv[3:]]
+    del sys.argv[1:]
+    try:
+        r = unittest.TextTestRunner(verbosity=1).run(unittest.defaultTestLoader.loadTestsFromNames(names or ['Tests'], sys.modules['__main__']))
+    finally:
+        shutil.rmtree(WORK, True)
+    sys.exit(not r.wasSuccessful())
