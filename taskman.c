@@ -49,6 +49,10 @@
  *   CPU % = change in each process's sys+usr time over the sample period.
  *   The MiNT root process (pid 0) runs when nothing else does, so it is
  *   counted as idle.
+ *   SpriNT also says which threads a process has (spr_list, below): they
+ *   are listed below it, with their own CPU, time, state and nice level,
+ *   and the process shows the sum.  View > Threads leaves them out.  Other
+ *   kernels do not know that call, and nothing is different there.
  *   View > Hide AES removes the AES (AESSYS, XaAES, N.AES, MyAES) and the
  *   ALERT accessory from the list and leaves their CPU time and memory out
  *   of the totals and graphs, so they show what everything else is using.
@@ -238,7 +242,32 @@ typedef struct {
     int   have_ppid;            /* ppid known without a MiNT record   */
     short bp_ppid;              /* MagiC: parent's p_procid           */
     unsigned long ms_prev;      /* MagiC: sampler ticks last time     */
+    short tgid;                 /* SpriNT: a thread of this process; 0: a process */
+    short nthr;                 /* ... and how many a process has besides its first */
 } TASK;
+
+/* SpriNT's gemdos(0x1fe, 1, buf, max): one of these for each process and
+ * each thread, a thread after its process.  Returns how many there are;
+ * MiNT and MagiC answer with an error */
+typedef struct {
+    short pid, tgid, ppid;
+    char  state, cpu;           /* 'R', 'S'...; the processor, -1 none */
+    unsigned long usr, sys, mem;        /* 200 Hz ticks; bytes         */
+    char  name[16];
+    short nice, res[3];
+} SPRPROC;
+#define MAXLIST 200
+#ifndef trap_1_wwlw             /* (the libraries have it for Fcntl) */
+#define trap_1_wwlw(n, a, b, c) __extension__ ({ \
+    register long retvalue __asm__("d0"); \
+    short _a = (short)(a); long _b = (long)(b); short _c = (short)(c); \
+    __asm__ volatile ("movw %4,%%sp@-\n\tmovl %3,%%sp@-\n\tmovw %2,%%sp@-\n\tmovw %1,%%sp@-\n\ttrap #1\n\tlea %%sp@(10),%%sp" \
+        : "=r"(retvalue) : "g"(n), "r"(_a), "r"(_b), "r"(_c) \
+        : "d1", "d2", "a0", "a1", "a2", "cc", "memory"); \
+    retvalue; })
+#endif
+static int spr_there = -1;      /* 1: this kernel has that call, 0: not */
+static int show_threads = 1;    /* View > Threads                      */
 
 static TASK  *tasks;            /* grown TASKSTEP rows at a time       */
 static short *order;
@@ -851,6 +880,51 @@ static int grow_tasks(void)
     return 1;
 }
 
+/* SpriNT's threads, as rows of their own */
+static void scan_threads(void)
+{
+    static SPRPROC list[MAXLIST];
+    long n;
+    int i;
+
+    if (spr_there == 0)
+        return;
+    n = trap_1_wwlw((short)0x1fe, (short)1, (long)list, (short)MAXLIST);
+    if (spr_there < 0)
+        spr_there = n > 0;
+    if (n > MAXLIST) n = MAXLIST;
+    for (i = 0; i < n; i++) {
+        SPRPROC *l = &list[i];
+        TASK *t, *p;
+
+        if (l->tgid == l->pid || !(p = find_task(l->tgid)))
+            continue;
+        p->nthr++;
+        t = find_task(l->pid);
+        if (t && t->tgid != l->tgid) {          /* the number is used again */
+            memset(t, 0, sizeof *t);
+            t->pid = l->pid;
+        }
+        if (!t) {
+            if (ntask >= tcap && !grow_tasks())
+                return;
+            t = &tasks[ntask++];
+            memset(t, 0, sizeof *t);
+            t->pid = l->pid;
+        }
+        memcpy(t->name, l->name, 15);
+        t->name[15] = 0;
+        t->seen = 1;
+        t->tgid = t->ppid = l->tgid;
+        t->nice = l->nice;
+        t->pri = -l->nice;
+        t->state = l->state == 'R' ? (l->cpu >= 0 ? 0 : 1) : l->state == 'D' ? 3 :
+                   l->state == 'Z' ? 4 : l->state == 'T' ? 6 : 2;
+        t->usr = l->usr * 5;
+        t->sys = l->sys * 5;
+    }
+}
+
 static void scan_procs(void)
 {
     long dh;
@@ -858,7 +932,7 @@ static void scan_procs(void)
     int i, j;
 
     for (i = 0; i < ntask; i++)
-        tasks[i].seen = 0;
+        tasks[i].seen = tasks[i].nthr = 0;
 
     dh = Dopendir("u:\\proc", 0);
     if (dh < 0) {
@@ -885,6 +959,10 @@ static void scan_procs(void)
         if (len > 15) len = 15;
 
         t = find_task(pid);
+        if (t && t->tgid) {                     /* it was a thread's */
+            memset(t, 0, sizeof *t);
+            t->pid = pid;
+        }
         if (t && (strncmp(t->name, nm, len) != 0 || t->name[len] != 0)) {
             t->addr = 0;                        /* pid re-used */
             t->have_prev = 0;
@@ -926,6 +1004,7 @@ static void scan_procs(void)
             t->mem = xa.size;
     }
     Dclosedir(dh);
+    scan_threads();
 
     /* drop exited processes */
     for (i = j = 0; i < ntask; i++)
@@ -968,6 +1047,18 @@ static void sample(void)
     cpu_avail = 0;
     for (i = 0; i < ntask; i++) {
         TASK *t = &tasks[i];
+        if (t->tgid) {                  /* its figures came with the list */
+            TASK *p = find_task(t->tgid);
+            if (t->have_prev && p && !hidden(p->name)) {
+                long ds = (long)(t->sys - t->psys), du = (long)(t->usr - t->pusr);
+                if (ds < 0) ds = 0;
+                if (du < 0) du = 0;
+                sum_all += ds + du;
+                busy += ds + du;
+                ksys += ds;
+            }
+            continue;
+        }
         parse_basepage(t);
         if (t->addr && g16(t->raw + OFF_PID) != t->pid) {
             t->addr = 0;                /* stale: look it up again */
@@ -1024,16 +1115,24 @@ static void sample(void)
 
     for (i = 0; i < ntask; i++) {
         TASK *t = &tasks[i];
-        if (t->addr && t->have_prev) {
+        if ((t->addr || t->tgid) && t->have_prev) {
             long d = (long)(t->sys - t->psys) + (long)(t->usr - t->pusr);
             if (d < 0) d = 0;
             t->cpu = (short)(d * 1000L / (long)total);
         } else
             t->cpu = 0;
-        if (t->addr) {
+        if (t->addr || t->tgid) {
             t->psys = t->sys;
             t->pusr = t->usr;
             t->have_prev = 1;
+        }
+    }
+    for (i = 0; i < ntask; i++) {       /* a process with threads shows all of it */
+        TASK *t = &tasks[i], *p = t->tgid ? find_task(t->tgid) : NULL;
+        if (p) {
+            p->cpu += t->cpu;
+            p->sys += t->sys;
+            p->usr += t->usr;
         }
     }
 
@@ -1151,12 +1250,28 @@ static int name_cmp(const char *a, const char *b)
     }
 }
 
+/* the process that a row belongs to */
+static const TASK *owner(const TASK *t)
+{
+    const TASK *p = t->tgid ? find_task(t->tgid) : NULL;
+    return p ? p : t;
+}
+
 static int cmp_task(const void *a, const void *b)
 {
     const TASK *x = &tasks[*(const short *)a];
     const TASK *y = &tasks[*(const short *)b];
+    const TASK *ox = owner(x), *oy = owner(y);
     int key = sort_key[cur_tab];
     long r;
+
+    if (ox == oy) {                     /* a process, then its threads */
+        if (x == ox || y == oy)
+            return x == y ? 0 : x == ox ? -1 : 1;
+    } else {
+        x = ox;
+        y = oy;
+    }
 
     if (key == K_NAME) {
         r = name_cmp(x->name, y->name);
@@ -1179,7 +1294,8 @@ static void sort_tasks(void)
     int i;
     nrows = 0;
     for (i = 0; i < ntask; i++)
-        if (!hidden(tasks[i].name))
+        if (!hidden(owner(&tasks[i])->name) &&
+            (!tasks[i].tgid || (show_threads && cur_tab == TAB_CPU)))
             order[nrows++] = (short)i;
     qsort(order, nrows, sizeof order[0], cmp_task);
 }
@@ -1304,10 +1420,10 @@ static void tasks_layout(const GRECT *w, TLAYOUT *L)
 static int btn_enabled(int b)
 {
     TASK *t = find_task(sel_pid);
-    if (!t || sel_pid <= 0 || sel_pid == my_pid)
+    if (!t || sel_pid <= 0 || sel_pid == my_pid || t->tgid == my_pid)
         return 0;
     if (b == B_NICE)                /* MagiC has no priorities */
-        return t->addr != 0;
+        return t->addr != 0 || t->tgid;
     return 1;
 }
 
@@ -1391,7 +1507,12 @@ static void cell_text(const TASK *t, int key, char *s, int *c, int plain)
     long phys = mem_st + mem_tt;
 
     switch (key) {
-    case K_NAME:  strcpy(s, t->name); break;
+    case K_NAME:
+        if (t->tgid)                    /* its own name, if it has one */
+            sprintf(s, "  %.13s", strcmp(owner(t)->name, t->name) ? t->name : "thread");
+        else
+            strcpy(s, t->name);
+        break;
     case K_PID:   sprintf(s, "%d", t->pid); break;
     case K_PPID:  sprintf(s, "%d", t->ppid); break;
     case K_NICE:
@@ -1407,7 +1528,7 @@ static void cell_text(const TASK *t, int key, char *s, int *c, int plain)
         if (plain && t->cpu >= 500) *c = C_SYS;
         break;
     case K_TIME:  fmt_time(t->sys + t->usr, s); break;
-    case K_MEM:   fmt_mem(t->mem, s); break;
+    case K_MEM:   if (t->tgid) s[0] = 0; else fmt_mem(t->mem, s); break;
     case K_PCT:
         fmt_pm(phys > 0 ? (int)(t->mem / 1024 * 1000L / (phys / 1024)) : 0, s);
         break;
@@ -1427,7 +1548,7 @@ static void cell_text(const TASK *t, int key, char *s, int *c, int plain)
         break;
     default: s[0] = 0;
     }
-    if (!t->addr && ((key == K_PPID && !t->have_ppid) || key == K_NICE ||
+    if (!t->addr && !t->tgid && ((key == K_PPID && !t->have_ppid) || key == K_NICE ||
                      key == K_STATE || (key == K_CPU && !cpu_sampled) ||
                      key == K_TIME)) {
         strcpy(s, "-");
@@ -1566,7 +1687,15 @@ static void draw_footer(const TLAYOUT *L)
 
     /* CPU block; "sampled" goes with the LOAD label, so the heading stays
      * short enough not to run into it */
-    sprintf(s, hide_aes ? "CPU  (%d tasks, no AES)" : "CPU  (%d tasks)", nrows);
+    {
+        int n = 0, i;
+        for (i = 0; i < nrows; i++)
+            n += !tasks[order[i]].tgid;
+        if (n < nrows)
+            sprintf(s, "CPU  (%d tasks, %d thr)", n, nrows);
+        else
+            sprintf(s, hide_aes ? "CPU  (%d tasks, no AES)" : "CPU  (%d tasks)", n);
+    }
     txt(C_DIM, x2, y, s, 0);
     head_end = x2 + ((short)strlen(s) + 1) * wchar;
     if (!cpu_avail) {
@@ -2147,6 +2276,8 @@ static void do_signal(int sig)
     TASK *t = find_task(sel_pid);
     char msg[160];
 
+    if (t && t->tgid)                   /* only the whole process can be asked */
+        t = find_task(t->tgid);
     if (!t || t->pid <= 0 || t->pid == my_pid)
         return;
     sprintf(msg, "[2][%s '%s' (PID %d)?|%s][Cancel|%s]",
@@ -2292,7 +2423,7 @@ static void do_nice_dialog(void)
     short x, y, w, h, ox, oy, r, mx, my, mb, ks;
     int val, old;
 
-    if (!t || !t->addr || t->pid <= 0)
+    if (!t || (!t->addr && !t->tgid) || t->pid <= 0)
         return;
     build_nice_dialog();
     old = t->nice;
@@ -2305,7 +2436,7 @@ static void do_nice_dialog(void)
     val = old;
     if (val < -20) val = -20;
     if (val > 20) val = 20;
-    sprintf(d_proc, "%.15s (PID %d), now %d", t->name, t->pid, old);
+    sprintf(d_proc, t->tgid ? "%.15s (thread %d), now %d" : "%.15s (PID %d), now %d", t->name, t->pid, old);
     sprintf(d_val, "%+d", val);
     nice_knob(val);
 
@@ -2338,8 +2469,14 @@ static void do_nice_dialog(void)
         if (Prenice(t->pid, (short)(val - old)) < 0)
             form_alert(1, "[3][Could not change the|nice level of that process.][ OK ]");
         else {
+            int i;
             t->nice = (short)val;
             t->pri = (short)-val;
+            for (i = 0; i < ntask; i++)         /* its threads go with it */
+                if (tasks[i].tgid == t->pid && Prenice(tasks[i].pid, (short)(val - tasks[i].nice)) >= 0) {
+                    tasks[i].nice = (short)val;
+                    tasks[i].pri = (short)-val;
+                }
         }
         redraw_all(W_TASKS);
     }
@@ -2489,7 +2626,7 @@ static const long rate_ms[NRATE] = { 500L, 1000L, 2000L, 5000L, 10000L, 15000L, 
 
 /* item strings live in static storage: the AES may write desk
  * accessory names into the Desk menu entries */
-#define TM_VERSION "1.2.0"                 /* one more on every commit */
+#define TM_VERSION "1.3.0"                 /* one more on every commit */
 
 /* the About box: a small dialog rather than an alert, which leaves a
    blank line under the text; here the OK button sits half a line below
@@ -2535,6 +2672,7 @@ static char ms_vwin[NWIN][20] = { "  Task Manager   ", "  CPU Meter      ", "  C
                                    "  Memory Meter   ", "  Memory History " };
 static char ms_vall[]   = "  Show All       ";
 static char ms_vaes[]   = "  Hide AES       ";
+static char ms_vthr[]   = "  Threads        ";
 static char ms_vthm[NTHEME][20] = { "  Dark Theme     ", "  Light Theme    " };
 static char ms_vtab[NTAB][20] = { "  CPU Tab        ", "  Memory Tab     " };
 static char ms_sname[]  = "  By Name      ";
@@ -2603,7 +2741,9 @@ static void build_menu(short scr_w, short scr_h)
     k = 0;
     for (i = 0; i < NWIN; i++) lists[3][k++] = ms_vwin[i];
     lists[3][k++] = SEP; lists[3][k++] = ms_vall; lists[3][k++] = SEP;
-    lists[3][k++] = ms_vaes; lists[3][k++] = SEP;
+    lists[3][k++] = ms_vaes;
+    if (spr_there > 0) lists[3][k++] = ms_vthr;
+    lists[3][k++] = SEP;
     lists[3][k++] = ms_vthm[THEME_LIGHT]; lists[3][k++] = ms_vthm[THEME_DARK];
     lists[3][k++] = SEP;
     for (i = 0; i < NTAB; i++) lists[3][k++] = ms_vtab[i];
@@ -2674,6 +2814,7 @@ static void sync_menu(void)
     for (i = 0; i < NRATE; i++)
         menu_icheck(mtree, mi(ms_rate[i]), rate_ms[i] == sample_ms);
     menu_icheck(mtree, mi(ms_vaes), hide_aes);
+    if (spr_there > 0) menu_icheck(mtree, mi(ms_vthr), show_threads);
     for (i = 0; i < NTHEME; i++)
         menu_icheck(mtree, mi(ms_vthm[i]), theme == i);
     menu_icheck(mtree, mi(ms_sname), sort_key[cur_tab] == K_NAME);
@@ -2702,6 +2843,11 @@ static int menu_select(short title, short item)
         do_signal(9);
     } else if (item == mi(ms_nice)) {
         do_nice_dialog();
+    } else if (spr_there > 0 && item == mi(ms_vthr)) {
+        show_threads = !show_threads;
+        if (find_task(sel_pid) && find_task(sel_pid)->tgid) sel_pid = -1;
+        refresh_tasks();
+        sync_menu();
     } else if (item == mi(ms_vaes)) {
         TASK *st = find_task(sel_pid);
         hide_aes = !hide_aes;
@@ -2790,7 +2936,7 @@ static long prog_cpu(const char *name, short pid)
     long c = 0;
     int i, any = 0;
     for (i = 0; i < ntask; i++)
-        if (pid >= 0 ? tasks[i].pid == pid : name_match(tasks[i].name, name)) {
+        if (pid >= 0 ? tasks[i].pid == pid : !tasks[i].tgid && name_match(tasks[i].name, name)) {
             c += tasks[i].cpu;
             any = 1;
         }
@@ -2900,12 +3046,36 @@ static long tm_command(void *user, char *line, RxsResult *res)
         if (!o) return RXS_RC_ERROR;
         o[0] = 0;
         for (i = 0; i < ntask; i++) {
+            if (tasks[i].tgid) continue;        /* (THREADS has those) */
             if (o[0]) strcat(o, ";");
             sprintf(o + strlen(o), "%d %s %s", tasks[i].pid, tasks[i].name, pm(tasks[i].cpu, a));
         }
         rxs_set_result(res, o, -1);
         free(o);
         return 0;
+    }
+    if (!strcmp(cmd, "THREADS")) {              /* name or PID: "tid name state cpu nice;..." */
+        char *o;
+        int j;
+        arg = rx_word(&p);
+        if (!arg) return RXS_RC_ERROR;
+        o = (char *)malloc(ntask * 48L + 1);
+        if (!o) return RXS_RC_ERROR;
+        o[0] = 0;
+        for (i = 0; i < ntask; i++) {
+            if (tasks[i].tgid || !(arg[0] >= '0' && arg[0] <= '9' ? tasks[i].pid == atoi(arg) : name_match(tasks[i].name, arg)))
+                continue;
+            for (j = 0; j < ntask; j++) {
+                TASK *t = &tasks[j];
+                if (j != i && t->tgid != tasks[i].pid) continue;
+                sprintf(o + strlen(o), "%s%d %s %s %s %d", o[0] ? ";" : "", t->pid, t->name,
+                        t->state >= 0 && t->state < 8 ? state_name[t->state] : "?", pm(t->cpu, a), t->nice);
+            }
+        }
+        rxs_set_result(res, o, -1);
+        i = o[0] != 0;
+        free(o);
+        return i ? 0 : RXS_RC_ERROR;
     }
     if (!strcmp(cmd, "TASKCPU")) {              /* name or PID: its CPU now */
         long v;

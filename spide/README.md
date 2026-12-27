@@ -15,6 +15,8 @@ It works as the other TaskMan does, with the same five windows:
 
 ![Priority](docs/priority.png)
 
+- **Threads** are listed below their program, with their own state, share, time and priority; the program shows the sum. *runs, 3* is the number of the processor, as in the graphs. *View > Threads* (^T) leaves
+  them out. The priority can be set for a single thread; *Stop* and *Kill* always mean the whole program.
 - **Stop** asks the picked programs to end, **Kill** ends them after a question, the arrows give them more or less of the processor. Several can be picked, with Shift or Control.
 - **Process > Priority...** sets it by name, as SpriNT's process menu does: *Real time*, *Urgent*, *Display*, *Normal*, *Low* and *Idle*, or any number from -20 to 20. All threads
   of the program get it. Numbers without a name are shown with their sign, such as +5.
@@ -23,7 +25,7 @@ It works as the other TaskMan does, with the same five windows:
 - **Window > Background** says how much of this program's windows is solid on SpriNTtoMac: 90, 80, 65 or 50 %, or all of it. The lists and graphs are see-through too then; text and
   curves stay solid. *As set* takes what SpriNTtoMac or *Theme...* says for all programs, as before. It is kept in `TASKMAN.INF`.
 
-All figures come from SpriNT's texts below `U:\KERN`: nothing is read out of the kernel's memory. Without SpriNT the program only says so.
+All figures come from SpriNT's texts below `U:\KERN` and its list of processes and threads: nothing is read out of the kernel's memory. Without SpriNT the program only says so.
 
 ## Build
 
@@ -33,6 +35,6 @@ All figures come from SpriNT's texts below `U:\KERN`: nothing is read out of the
 ## Scripts
 
 The STREX port is `TASKMAN.1`, with the commands of the other TaskMan (`CPU`, `SAMPLE`, `MEM`, `TASKS`, `TASKCPU`, `RATE`, `WATCH`, `WATCHINFO`, `UNWATCH`), and `CPUS`, a line for each
-processor, `STOP pid` and `KILL pid`. `MEM` gives KB here. The top of `PORT.C` has them all.
+processor, `THREADS name`, `STOP pid` and `KILL pid`. `MEM` gives KB here. The top of `PORT.C` has them all.
 
 MIT licence, Copyright (c) 2026 Francis C Bullen: see `../LICENSE`.

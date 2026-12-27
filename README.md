@@ -18,6 +18,8 @@ A task manager in the style of a modern activity monitor.
 - **Light and dark themes.** The startup theme follows the system palette. In 2- to 256-colour modes TaskMan uses the system palette as it is and never changes it. Each colour is the nearest existing one that still contrasts with its background. True-colour modes get exact colours.
 - Sample rate from 0.5 to 20 seconds (Rate menu). Any window can be hidden or shown from the View menu.
 
+**Under SpriNT**, which has threads, each program's threads are listed below it, with their own state, nice level, % CPU and time; the program shows the sum. **View > Threads** leaves them out. Nice works on one thread or, for a program, on all of its threads; Stop and Kill always mean the whole program. TaskMan finds out by itself: under MultiTOS, FreeMiNT and MagiC nothing is different.
+
 All process information comes from `u:\proc`, so no `u:\kern` is needed. Kernel and user time come from each process's own accounting in the MiNT kernel.
 
 Keys: `Ctrl+Q` quit, `Up`/`Down` select, `Delete` stop, `Tab` switch tab.
@@ -35,6 +37,7 @@ decimal; under MagiC they come from the sampler, as in the windows.
 | `SAMPLE` | takes a sample now; as `CPU` |
 | `MEM` | `"used% freeST freeTT"` (free in bytes) |
 | `TASKS` | `"pid name cpu;pid name cpu;..."` |
+| `THREADS name\|pid` | `"tid name state cpu nice;..."`, the program itself first (its CPU with all threads); one entry without SpriNT |
 | `TASKCPU name\|pid` | a program's CPU now (all its processes); rc 10 if not running |
 | `RATE [ms]` | the sample period (100-10000 ms); RESULT the period |
 | `WATCH name\|pid` | from now on, adds up a program's CPU and memory at every sample (four at a time) |

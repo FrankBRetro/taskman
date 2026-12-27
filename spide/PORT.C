@@ -2,6 +2,7 @@
  *   CPU                  "total programs kernel"         SAMPLE: takes one now, then as CPU
  *   CPUS                 "total programs kernel", a line for each processor
  *   MEM                  "used% free all", in KB          TASKS: "pid name cpu;pid name cpu;..."
+ *   THREADS name|pid     "number name state processor cpu priority", a line for each thread; the first is the process. processor: 0 if it waits
  *   TASKCPU name|pid     of all its processes; 10 if it does not run
  *   RATE [ms]            how long from one sample to the next
  *   WATCH name|pid       adds up from now on, for up to four programs
@@ -25,7 +26,7 @@ static WATCH watch[WATCHES];
 
 static int matches(const PROC *p, const char *name)
 {
-    return isdigit(*name) ? p->pid == atoi(name) : !stricmp(p->name, name);
+    return isdigit(*name) ? p->pid == atoi(name) : !p->owner && !stricmp(p->name, name);
 }
 
 /* of all processes with that name; -1: there is none */
@@ -126,7 +127,30 @@ static long command(char *cmd, char *arg)
         char *o = b;
         for (i = 0; i < nprocs && o - b < sizeof b - 60; i++)
         {
-            o += sprintf(o, "%s%d %s %s", i ? ";" : "", procs[i].pid, procs[i].name, permille(procs[i].load, x));
+            if (!procs[i].owner)
+            {
+                o += sprintf(o, "%s%d %s %s", o > b ? ";" : "", procs[i].pid, procs[i].name, permille(procs[i].load, x));
+            }
+        }
+    }
+    else if (!strcmp(cmd, "THREADS"))
+    {
+        char *o = b;
+        int k;
+        for (i = 0; i < nprocs; i++)
+        {
+            for (k = 0; matches(&procs[i], arg) && k < nprocs && o - b < sizeof b - 80; k++)
+            {
+                PROC *p = &procs[k];
+                if (k == i || p->owner == procs[i].pid)
+                {
+                    o += sprintf(o, "%s%d %s %c %d %s %d", o > b ? "\n" : "", p->pid, p->name, p->state, p->cpu + 1, permille(p->load, x), p->nice);
+                }
+            }
+        }
+        if (o == b)
+        {
+            return strex_fail("It does not run.");
         }
     }
     else if (!strcmp(cmd, "TASKCPU"))

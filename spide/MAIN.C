@@ -6,6 +6,7 @@
 #include <formlow.h>
 
 int hide_system, interval = 1000;
+static int threads = 1;                         /* they are in the list, below their process */
 
 static int hold;
 static int picked(short *pid, int most);
@@ -33,7 +34,7 @@ char *permille(int v, char *b)
 
 /* ---- the list ---- */
 
-static int wanted(const PROC *p)
+static int wanted_process(const PROC *p)
 {
     const char *f = ctl_text(&main_find);
     char a[24], b[24];
@@ -55,6 +56,16 @@ static int wanted(const PROC *p)
     return strstr(b, a) != NULL;
 }
 
+static int wanted(const PROC *p)
+{
+    if (p->owner)                               /* only below a process that is there, and not in the list about memory: they share it */
+    {
+        PROC *q = proc_of(p->owner);
+        return threads && !shown() && q && wanted(q);
+    }
+    return wanted_process(p);
+}
+
 static void nice_text(int nice, char *b)
 {
     int i = level_of(nice);
@@ -74,7 +85,15 @@ static void cell(const PROC *p, int column, char *b)
     switch (column)
     {
         case NAME_:
-            strcpy(b, p->pid ? p->name : "(kernel)");
+            if (p->owner)
+            {
+                PROC *q = proc_of(p->owner);
+                sprintf(b, "   %.15s", q && strcmp(q->name, p->name) ? p->name : "thread");
+            }
+            else
+            {
+                strcpy(b, p->pid ? p->name : "(kernel)");
+            }
             break;
         case PID_:
             sprintf(b, "%d", p->pid);
@@ -83,6 +102,11 @@ static void cell(const PROC *p, int column, char *b)
             sprintf(b, "%d", p->parent);
             break;
         case STATE_:
+            if (p->state == 'R' && p->cpu >= 0 && ncpus > 1 && p->threads < 2)
+            {
+                sprintf(b, "runs, %d", p->cpu + 1);             /* the number of its graph */
+                break;
+            }
             strcpy(b, p->state == 'R' ? "runs" : p->state == 'S' ? "waits" : p->state == 'D' ? "reads" : p->state == 'T' ? "stopped" : p->state == 'Z' ? "has ended" : "?");
             break;
         case CPU_:
@@ -93,7 +117,7 @@ static void cell(const PROC *p, int column, char *b)
             sprintf(b, "%02ld:%02ld:%02ld", t / 3600, t / 60 % 60, t % 60);
             break;
         case MEM_:
-            sprintf(b, "%ld", (p->mem + 1023) / 1024);
+            sprintf(b, p->owner ? "" : "%ld", (p->mem + 1023) / 1024);
             break;
         case PART_:
             permille(mem_all > 1000 ? (int)(p->mem / 1024 / (mem_all / 1000)) : 0, b);
@@ -106,11 +130,22 @@ static void cell(const PROC *p, int column, char *b)
 /* by the figures, and not by what is written: "Idle" is less than "Low" */
 static int order(const ROW *a, const ROW *b, int column, int down)
 {
-    const PROC *p = proc_of((int)a->tag), *q = proc_of((int)b->tag);
+    PROC *p = proc_of((int)a->tag), *q = proc_of((int)b->tag), *m, *n;
     long v = 0;
     if (!p || !q)
     {
         return 0;
+    }
+    m = process_of(p);
+    n = process_of(q);
+    if (m == n && (p == m || q == m))           /* a process, and then its threads */
+    {
+        return p == q ? 0 : p == m ? -1 : 1;
+    }
+    if (m != n)
+    {
+        p = m;
+        q = n;
     }
     switch (page[shown()].column[column])
     {
@@ -202,16 +237,29 @@ static void show_list(void)
 
 static void show_line(void)
 {
-    char b[160], t[12];
-    static char last[160];
+    char b[180], t[12];
+    static char last[180];
     if (no_kernel)
     {
         strcpy(b, "U:\\KERN\\CPUS is not there: this TaskMan needs SpriNT.");
     }
     else
     {
-        sprintf(b, "%d program%s  %d processor%s, %s %% busy  %ld of %ld MB used  load %.4s", nprocs, nprocs == 1 ? "" : "s", ncpus, ncpus == 1 ? "" : "s", permille(all_user + all_sys, t),
-                (mem_all - mem_free + 512) / 1024, (mem_all + 512) / 1024, load_average);
+        int i, n = 0;
+        for (i = 0; i < nprocs; i++)
+        {
+            n += !procs[i].owner;
+        }
+        if (nprocs > n)                         /* shorter, so that it fits */
+        {
+            sprintf(b, "%d program%s, %d threads  %d CPU%s, %s %% busy  %ld of %ld MB  load %.4s", n, n == 1 ? "" : "s", nprocs, ncpus, ncpus == 1 ? "" : "s", permille(all_user + all_sys, t),
+                    (mem_all - mem_free + 512) / 1024, (mem_all + 512) / 1024, load_average);
+        }
+        else
+        {
+            sprintf(b, "%d program%s  %d processor%s, %s %% busy  %ld of %ld MB used  load %.4s", n, n == 1 ? "" : "s", ncpus, ncpus == 1 ? "" : "s", permille(all_user + all_sys, t),
+                    (mem_all - mem_free + 512) / 1024, (mem_all + 512) / 1024, load_average);
+        }
     }
     if (strcmp(b, last))
     {
@@ -455,6 +503,14 @@ static void set_system(int on)
     show_all();
 }
 
+static void set_threads(int on)
+{
+    threads = on;
+    menu_check(&menu_m_threads, on);
+    set_setting_number("threads", on);
+    show_all();
+}
+
 /* ---- what can be done to a program ---- */
 
 /* the numbers of all that are picked and that one may touch: the list can change while a question is on the screen */
@@ -464,7 +520,8 @@ static int picked(short *pid, int most)
     for (i = -1; (i = table_picked(page[shown()].table, i)) >= 0 && n < most; )
     {
         int k = (int)table_tag(page[shown()].table, i);
-        if (k > 0 && k != Pgetpid())
+        PROC *p = proc_of(k);
+        if (k > 0 && (p ? process_of(p)->pid : k) != Pgetpid())
         {
             pid[n++] = k;
         }
@@ -472,11 +529,30 @@ static int picked(short *pid, int most)
     return n;
 }
 
+/* the same for what is only possible with a whole process: a thread stands for it, and each is there once */
+static int picked_processes(short *pid, int most)
+{
+    int i, k, m = 0, n = picked(pid, most);
+    for (i = 0; i < n; i++)
+    {
+        PROC *p = process_of(proc_of(pid[i]));
+        int v = p ? p->pid : pid[i];
+        for (k = 0; k < m && pid[k] != v; k++)
+        {
+        }
+        if (k == m)
+        {
+            pid[m++] = v;
+        }
+    }
+    return m;
+}
+
 static void end_it(int hard)
 {
     short pid[64];
     char b[400];
-    int i, n = picked(pid, 64), bad = 0;
+    int i, n = picked_processes(pid, 64), bad = 0;
     if (!n)
     {
         return;
@@ -510,6 +586,20 @@ static void end_it(int hard)
     take();
 }
 
+/* a thread whose process is picked as well gets it with that */
+static int has_it_already(const short *pid, int n, const PROC *p)
+{
+    int i;
+    for (i = 0; i < n && p->owner; i++)
+    {
+        if (pid[i] == p->owner)
+        {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void nicer(int by)
 {
     short pid[64];
@@ -517,7 +607,7 @@ static void nicer(int by)
     for (i = 0; i < n; i++)
     {
         PROC *p = proc_of(pid[i]);
-        if (p && p->nice + by >= -20 && p->nice + by <= 20)
+        if (p && !has_it_already(pid, n, p) && p->nice + by >= -20 && p->nice + by <= 20)
         {
             bad += !set_nice(p, p->nice + by);
         }
@@ -570,11 +660,11 @@ static void ask_nice(void)
     nice_text(p->nice, now);
     if (n > 1)
     {
-        sprintf(b, "%d programs", n);
+        sprintf(b, "%d of them", n);
     }
     else
     {
-        sprintf(b, "%.19s (%d), now %s", p->name, p->pid, now);
+        sprintf(b, p->owner ? "%.19s, thread %d, now %s" : "%.19s (%d), now %s", p->name, p->pid, now);
     }
     ctl_set_text(&prio_who, b);
     ctl_set(&prio_value, nice);
@@ -587,7 +677,7 @@ static void ask_nice(void)
     for (i = 0; i < n; i++)
     {
         p = proc_of(pid[i]);
-        bad += p && !set_nice(p, nice);
+        bad += p && !has_it_already(pid, n, p) && !set_nice(p, nice);
     }
     if (bad)
     {
@@ -713,6 +803,7 @@ DO(m_up1, sort_by(-1, 0))
 DO(m_down1, sort_by(-1, 1))
 DO(m_system, set_system(!hide_system))
 DO(m_hold, set_hold(!hold))
+DO(m_threads, set_threads(!threads))
 DO(m_g0, set_solid(0))
 DO(m_g100, set_solid(100))
 DO(m_g90, set_solid(90))
@@ -736,6 +827,7 @@ void app_start(void)
     all_windows();                              /* the list comes last, in front */
     on_page(NULL, NULL);
     set_system(!setting_number("system", 1));
+    set_threads((int)setting_number("threads", 1));
     set_interval((int)setting_number("rate", 1000));
     take();
 }

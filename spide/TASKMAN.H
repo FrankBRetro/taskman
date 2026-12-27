@@ -10,7 +10,8 @@ enum { MOST_CPU = 16, PAST = 600 };             /* processors; samples that the 
 
 typedef struct
 {
-    short pid, parent, nice, load;              /* load: thousandths of one processor */
+    short pid, parent, nice, load;              /* load: thousandths of one processor; of a process: with all its threads, so it can be more than 1000 */
+    short owner, threads, cpu;                  /* owner: the process that this thread belongs to, 0: it is a process. threads: how many it has. cpu: on which processor, -1: on none */
     char name[20], state;
     unsigned long user, sys, before;            /* ticks of 5 ms; before: both, the last time */
     long mem;                                   /* bytes */
@@ -46,6 +47,7 @@ extern short all_user, all_sys;                 /* of the whole machine, thousan
 void sample(void);
 PROC *proc_of(int pid);
 int is_system(const PROC *p);
+PROC *process_of(PROC *p);                      /* of a thread: its process; of a process: itself */
 long run_time(const PROC *p);                   /* seconds */
 
 /* MAIN.C */

@@ -64,18 +64,37 @@ class Tests(App):
         for x in 'PKILL 12 15', 'PKILL 12 9', 'PKILL 15 9', 'PRENICE 15 -1', 'PRENICE 15 1':
             self.assertIn(x, out)
 
-    THREADS = b''.join(struct.pack('>hhhcbLLL16shhhh', pid, tgid, 4, b'S', -1, 0, 0, 0, name, nice, 0, 0, 0) for pid, tgid, name, nice in
-                       ((9, 9, b'FFRACT', 5), (31, 9, b'FFRACT', 8), (32, 9, b'FFRACT', 20), (15, 15, b'DOZE', -2)))
-
     def test_priority(self):                    # by name, as SpriNT's process menu has it, or a number with its sign; every thread gets it
         ask = 'menu Sort|By Memory\nidle\nexpect +5\nexpect -2\nexpect Normal\nclicktext FFRACT\nkey ^R\nidle\nexpect FFRACT (9), now +5\nshot p.ppm\nclicktext Idle\nidle\nexpect +20\nshot q.ppm\nclicktext OK\nidle\nkey ^Q\n'
         out = self.run_(ask)
         self.assertEqual([x for x in out.split('\n') if 'PRENICE' in x], ['PRENICE 9 15'])
-        self.put('SPRLIST', self.THREADS)
+        self.put('SPRLIST', self.listed())
         out = self.run_(ask)
         self.assertEqual([x for x in out.split('\n') if 'PRENICE' in x], ['PRENICE 9 15', 'PRENICE 31 12'])
         out = self.run_('menu Sort|By Memory\nidle\nexpect +5\nclicktext FFRACT\nkey ^R\nidle\nclicktext Low\nidle\nclicktext Cancel\nidle\nkey ^Q\n')
         self.assertNotIn('PRENICE', out)
+
+    @staticmethod
+    def listed(turn=0):                         # what SpriNT's spr_list() gives: each process, with its threads after it
+        more = {9: [(31, 'FFRACT', 'S', 700, 10, 8, -1), (32, 'FFRACT', 'R', 60000, 20, 20, 2)], 15: [(41, 'Sound', 'S', 100, 0, -20, -1)]}
+        def one(pid, tgid, parent, state, cpu, user, system, kb, name, nice): return struct.pack('>hhhcbLLL16shhhh', pid, tgid, parent, state.encode(), cpu, user, system, kb * 1024, name.encode(), nice, 0, 0, 0)
+        out = b''
+        for pid, name, state, parent, user, system, nice, kb in fake.PROCS:
+            busy = 100 if state == 'R' and pid else 0
+            out += one(pid, pid, parent, state, 1 if busy else -1, user + turn * busy, system, kb, name, nice)
+            for tid, n, st, u, y, ni, cpu in more.get(pid, []):
+                out += one(tid, pid, parent, st, cpu, u + turn * (150 if st == 'R' else 0), y, 0, n, ni)
+        return out
+
+    def test_threads(self):                     # below their process, whatever the list is sorted by; a process has the time of all of them
+        self.put('SPRLIST', self.listed())
+        self.put('LATER', self.listed(1))
+        later = 'host cp LATER SPRLIST\nhost cp -r NEXT/KERN/. KERN\nuntil 125.0\n'
+        out = self.run_('expect 8 programs, 11 threads\nexpect    thread\n' + later + 'expect runs, 3\nexpect 75.0\nshot t.ppm\nmenu Sort|By Name\nidle\nexpect    Sound\nexpect Real time\nshot n.ppm\nclicktext    Sound\nidle\nkey ^R\nidle\nexpect Sound, thread 41, now Real time\nclicktext Idle\nidle\nclicktext OK\nidle\n'
+                        'key ^K\nexpect Kill DOZE (15)\nclicktext Yes\nidle\nkey ^T\nidle\nabsent Sound\nabsent runs, 3\nexpect FFRACT\nkey ^Q\n')
+        self.assertEqual([x for x in out.split('\n') if 'PRENICE' in x or 'PKILL' in x], ['PRENICE 41 40', 'PKILL 15 9'])
+        self.run_('expect 8 programs, 11 threads\nabsent runs, 3\nmenu View|Threads\nidle\nexpect runs, 3\nmenu View|Memory Tab\nidle\nabsent runs, 3\nkey ^Q\n')
+        self.run_('expect FFRACT\nrexx 0 THREADS FFRACT\nresult 9 FFRACT R 2 0.0 5\nresult 32 FFRACT R 3 0.0 20\nrexx 0 THREADS 15\nresult 41 Sound S 0 0.0 -20\nrexx 10 THREADS NOBODY\nrexx 0 QUIT\n', EMU_REXX=1)
 
     def test_windows(self):                     # five windows, as the other TaskMan has them; one that is closed comes back from the menu. On every kind of screen
         for env in self.MODES + ({'EMU_COLOURS': 256},):

@@ -3,6 +3,7 @@
  *   U:\KERN\MEMINFO       "MemTotal: 1062912 kB", "MemFree:  ..."
  *   U:\KERN\LOADAVG       "0.12 0.30 0.21 1/23 45"
  *   U:\KERN\23\STAT       as in Linux: pid (name) state parent ... user system ... nice ... memory
+ * and spr_list() gives all processes and their threads in one go. Kernels from before it was there have the texts only, without threads.
  * Copyright (c) 2026 Francis C Bullen. SPDX-License-Identifier: MIT (see LICENSE) */
 #include "TASKMAN.H"
 #include <folder.h>
@@ -70,6 +71,12 @@ PROC *proc_of(int pid)
     return NULL;
 }
 
+PROC *process_of(PROC *p)
+{
+    PROC *q = p && p->owner ? proc_of(p->owner) : NULL;
+    return q ? q : p;
+}
+
 /* the kernel, the AES and what belongs to them */
 int is_system(const PROC *p)
 {
@@ -125,14 +132,23 @@ static int add_nice(int pid, int by)
     return !by || Prenice(pid, by) >= -20;
 }
 
-/* Prenice() is for one thread, so each of them gets it */
+enum { MOST = 250 };
+
+/* all processes and threads that there are now; free() it. -1: the kernel does not have that */
+static int listed(LISTED **to)
+{
+    LISTED *v = *to = malloc(MOST * sizeof(LISTED));
+    long n = v ? gemdos_call(0x1fe, "wlw", 1, (long)v, MOST) : -1;
+    return n < 0 ? -1 : n > MOST ? MOST : (int)n;
+}
+
+/* Prenice() is for one thread, so each of a process gets it */
 int set_nice(const PROC *p, int nice)
 {
-    enum { MOST = 200 };
-    LISTED *v = malloc(MOST * sizeof(LISTED));
-    long i, n = v ? gemdos_call(0x1fe, "wlw", 1, (long)v, MOST) : -1;
+    LISTED *v = NULL;
+    int i, n = p->owner ? 0 : listed(&v);
     int found = 0, ok = 1;
-    for (i = 0; i < n && i < MOST; i++)
+    for (i = 0; i < n; i++)
     {
         if (v[i].tgid == p->pid)
         {
@@ -252,6 +268,8 @@ static void one(int pid, long ticks)
     strcpy(p->name, name);
     p->pid = pid;
     p->seen = 1;
+    p->threads = 1;
+    p->cpu = -1;
     s = e + 1;
     s += strspn(s + 1, " ") + 1;
     p->state = *s;
@@ -280,22 +298,89 @@ static void one(int pid, long ticks)
     p->is_new = 0;
 }
 
+/* a process or a thread of the list */
+static void one_listed(const LISTED *l, long ticks)
+{
+    PROC *p = proc_of(l->pid);
+    unsigned long spent = l->user + l->sys;
+    char name[16];
+    sprintf(name, "%.15s", l->name);
+    if (p && (strcmp(p->name, name) || p->owner != (l->tgid == l->pid ? 0 : l->tgid)))
+    {
+        memset(p, 0, sizeof *p);
+        p->is_new = 1;
+    }
+    p = p ? p : more();
+    if (!p)
+    {
+        return;
+    }
+    strcpy(p->name, name);
+    p->pid = l->pid;
+    p->owner = l->tgid == l->pid ? 0 : l->tgid;
+    p->parent = p->owner ? p->owner : l->parent;
+    p->seen = 1;
+    p->threads = 1;
+    p->state = l->state;
+    p->cpu = l->cpu;
+    p->user = l->user;
+    p->sys = l->sys;
+    p->nice = l->nice;
+    p->mem = l->mem;
+    p->load = p->is_new || ticks <= 0 || spent < p->before ? 0 : (spent - p->before) * 1000 / ticks;
+    p->load = p->load > 1000 ? 1000 : p->load;
+    p->before = spent;
+    p->is_new = 0;
+}
+
+/* what a process has used is what all of its threads have used */
+static void add_threads(void)
+{
+    int i;
+    for (i = 0; i < nprocs; i++)
+    {
+        PROC *p = &procs[i], *q = p->owner && p->seen ? proc_of(p->owner) : NULL;
+        if (q && q->seen)
+        {
+            q->threads++;
+            q->user += p->user;
+            q->sys += p->sys;
+            q->load += p->load;
+            q->state = q->state != 'R' && p->state == 'R' ? 'R' : q->state;
+        }
+    }
+}
+
 static void read_procs(long ticks)
 {
-    FILEINFO *v = NULL;
-    int i, k, n = folder_read("U:\\KERN\\*.*", &v);
+    LISTED *all;
+    int i, k, n = listed(&all);
     for (i = 0; i < nprocs; i++)
     {
         procs[i].seen = 0;
     }
-    for (i = 0; i < n; i++)
+    if (n >= 0)
     {
-        if (isdigit(*v[i].name))
+        for (i = 0; i < n; i++)
         {
-            one(atoi(v[i].name), ticks);
+            one_listed(&all[i], ticks);
         }
+        add_threads();
     }
-    free(v);
+    else
+    {
+        FILEINFO *v = NULL;
+        n = folder_read("U:\\KERN\\*.*", &v);
+        for (i = 0; i < n; i++)
+        {
+            if (isdigit(*v[i].name))
+            {
+                one(atoi(v[i].name), ticks);
+            }
+        }
+        free(v);
+    }
+    free(all);
     for (i = k = 0; i < nprocs; i++)
     {
         if (procs[i].seen)

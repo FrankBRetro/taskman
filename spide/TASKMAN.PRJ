@@ -1,6 +1,6 @@
 ; TaskMan for SpriNTtoMac is a SpIDE project
 project "TaskMan"
-version "2.0"
+version "2.1"
 type c
 forms 1
 kind form
@@ -36,6 +36,7 @@ menu "View"
  line
  item "Show All" click=m_wall
  line
+ item "Threads\t^T" click=m_threads
  item "Without the system\t^H" click=m_system
  item "Hold the display\t^P" click=m_hold
  line
