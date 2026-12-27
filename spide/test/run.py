@@ -60,7 +60,7 @@ class Tests(App):
         self.run_('expect FFRACT\nabsent (kernel)\nkey ^Q\n')
 
     def test_programs(self):                    # they come and go; one is asked to end, one is killed, one gets more of the processor
-        out = self.run_('expect FFRACT\nclicktext MSHELL\nkey ^S\nclicktext DOZE\nkey ^K\nexpect Kill MSHELL (12) and\nclicktext Yes\nidle\nkey ^U\nkey ^D\nhost rm -r KERN/9\nidle 2\nabsent FFRACT\nexpect 7 programs\nkey ^Q\n')
+        out = self.run_('expect FFRACT\nmenu Sort|By Memory\nidle\nclicktext MSHELL\nkey ^S\nclicktext DOZE\nkey ^K\nexpect Kill DOZE (15) and\nclicktext Yes\nidle\nkey ^U\nkey ^D\nhost rm -r KERN/9\nidle 2\nabsent FFRACT\nexpect 7 programs\nkey ^Q\n')
         for x in 'PKILL 12 15', 'PKILL 12 9', 'PKILL 15 9', 'PRENICE 15 -1', 'PRENICE 15 1':
             self.assertIn(x, out)
 
@@ -68,27 +68,33 @@ class Tests(App):
                        ((9, 9, b'FFRACT', 5), (31, 9, b'FFRACT', 8), (32, 9, b'FFRACT', 20), (15, 15, b'DOZE', -2)))
 
     def test_priority(self):                    # by name, as SpriNT's process menu has it, or a number with its sign; every thread gets it
-        ask = 'expect +5\nexpect -2\nexpect Normal\nclicktext FFRACT\nkey ^R\nidle\nexpect FFRACT (9), now +5\nshot p.ppm\nclicktext Idle\nidle\nexpect +20\nshot q.ppm\nclicktext OK\nidle\nkey ^Q\n'
+        ask = 'menu Sort|By Memory\nidle\nexpect +5\nexpect -2\nexpect Normal\nclicktext FFRACT\nkey ^R\nidle\nexpect FFRACT (9), now +5\nshot p.ppm\nclicktext Idle\nidle\nexpect +20\nshot q.ppm\nclicktext OK\nidle\nkey ^Q\n'
         out = self.run_(ask)
         self.assertEqual([x for x in out.split('\n') if 'PRENICE' in x], ['PRENICE 9 15'])
         self.put('SPRLIST', self.THREADS)
         out = self.run_(ask)
         self.assertEqual([x for x in out.split('\n') if 'PRENICE' in x], ['PRENICE 9 15', 'PRENICE 31 12'])
-        out = self.run_('expect +5\nclicktext FFRACT\nkey ^R\nidle\nclicktext Low\nidle\nclicktext Cancel\nidle\nkey ^Q\n')
+        out = self.run_('menu Sort|By Memory\nidle\nexpect +5\nclicktext FFRACT\nkey ^R\nidle\nclicktext Low\nidle\nclicktext Cancel\nidle\nkey ^Q\n')
         self.assertNotIn('PRENICE', out)
 
-    def test_pages(self):                       # on every kind of screen
+    def test_windows(self):                     # five windows, as the other TaskMan has them; one that is closed comes back from the menu. On every kind of screen
         for env in self.MODES + ({'EMU_COLOURS': 256},):
             with self.subTest(**env):
-                self.run_('expect FFRACT\n' + self.NEXT + 'key F2\nidle\nexpect 8: \nshot b.ppm\nkey F3\nidle\nexpect free of 1038\nexpect DOZE\nshot c.ppm\nkey F1\nexpect FFRACT\nkey ^Q\n', **env)
+                if self.there('TASKMAN.INF'):
+                    os.remove(os.path.join(self.d, 'TASKMAN.INF'))
+                self.run_('expect FFRACT\nexpect Task Manager\nexpect CPU History\nexpect Memory History\n' + self.NEXT + 'expect Kernel \nexpect free of 1038\nshot b.ppm\nkey F3\nidle\nabsent CPU History\nkey F1\nidle\nabsent FFRACT\n'
+                          'menu View|Memory Tab\nidle\nexpect % RAM\nshot c.ppm\nmenu View|Show All\nidle\nexpect Task Manager\nmenu View|CPU Tab\nidle\n' + ('' if '10x20' in env.values() else 'expect Priority\n') + 'key ^Q\n', **env)
+
+    def test_sort(self):
+        self.run_('expect FFRACT\nmenu Sort|By Name\nidle\nmenu Sort|Descending\nidle\nshot s.ppm\nmenu View|Memory Tab\nidle\nmenu Sort|By Memory\nidle\nclicktext DOZE\nkey ^R\nidle\nexpect DOZE (15)\nclicktext Cancel\nkey ^Q\n')
 
     def test_hold(self):
-        self.run_('expect FFRACT\nkey ^P\nhost rm -r KERN/9\nidle 3\nexpect FFRACT\nkey ^P\nidle 2\nabsent FFRACT\nmenu Rate|5 sec\nkey ^Q\n')
-        self.assertIn('5000', self.get('TASKMAN.INF'))
+        self.run_('expect FFRACT\nkey ^P\nhost rm -r KERN/9\nidle 3\nexpect FFRACT\nkey ^P\nidle 2\nabsent FFRACT\nmenu Rate|10 sec\nkey ^Q\n')
+        self.assertIn('10000', self.get('TASKMAN.INF'))
 
     def test_port(self):
         self.run_('expect FFRACT\nrexx 0 WATCH DOZE\nhost cp -r NEXT/KERN/. KERN\nrexx 0 SAMPLE\nrexx 0 CPUS\nresult 85.0 75.0 10.0\nrexx 0 MEM\nresult 35.0 691000 1062912\nrexx 0 TASKCPU DOZE\nresult =91.0\nrexx 10 TASKCPU NOBODY\nrexx 0 TASKS\nresult 9 FFRACT 91.0\n'
-                  'rexx 0 RATE 2000\nrexx 0 RATE\nresult =2000\nrexx 10 RATE 5\nrexx 0 UNWATCH DOZE\nresult 91.0\nrexx 10 WATCHINFO DOZE\nrexx 10 KILL 99\nrexx 0 STOP 12\nrexx 0 QUIT\n', EMU_REXX=1)
+                  'rexx 0 RATE 2000\nrexx 0 RATE\nresult =2000\nrexx 10 RATE 5\nrexx 0 UNWATCH DOZE\nresult 91.0\nrexx 10 WATCHINFO DOZE\nrexx 10 KILL 99\nrexx 0 STOP 12\nrexx 0 ICONIFY\nidle\nabsent FFRACT\nrexx 0 UNICONIFY\nidle\nexpect FFRACT\nrexx 0 QUIT\n', EMU_REXX=1)
 
     def test_no_sprint(self):
         shutil.rmtree(os.path.join(self.d, 'KERN'))

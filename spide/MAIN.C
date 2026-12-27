@@ -3,11 +3,27 @@
 #include <easy.h>
 #include <tos.h>
 #include <tablelow.h>
+#include <formlow.h>
 
 int hide_system, interval = 1000;
 
 static int hold;
-enum { NAME_, PID_, PARENT_, STATE_, CPU_, TIME_, MEM_, NICE_, COLUMNS };
+static int picked(short *pid, int most);
+enum { WINDOWS = 5 };
+enum { NAME_, PID_, PARENT_, STATE_, CPU_, TIME_, MEM_, NICE_, PART_ };
+
+/* the two pages of the Task Manager */
+static struct
+{
+    CONTROL *table;
+    short column[8], n, first;                  /* what is in its columns; by which it is sorted at first */
+} page[2] = { { &main_list, { NAME_, PID_, PARENT_, STATE_, CPU_, TIME_, MEM_, NICE_ }, 8, 4 }, { &main_memlist, { NAME_, PID_, MEM_, PART_, STATE_, PARENT_ }, 6, 2 } };
+
+static int shown(void)                          /* which of them */
+{
+    return ctl_value(&main_page) == 1;
+}
+
 
 char *permille(int v, char *b)
 {
@@ -79,6 +95,9 @@ static void cell(const PROC *p, int column, char *b)
         case MEM_:
             sprintf(b, "%ld", (p->mem + 1023) / 1024);
             break;
+        case PART_:
+            permille(mem_all > 1000 ? (int)(p->mem / 1024 / (mem_all / 1000)) : 0, b);
+            break;
         default:
             nice_text(p->nice, b);
     }
@@ -93,7 +112,7 @@ static int order(const ROW *a, const ROW *b, int column, int down)
     {
         return 0;
     }
-    switch (column)
+    switch (page[shown()].column[column])
     {
         case NAME_:
             v = stricmp(p->pid ? p->name : "(kernel)", q->pid ? q->name : "(kernel)");
@@ -114,6 +133,7 @@ static int order(const ROW *a, const ROW *b, int column, int down)
             v = run_time(p) - run_time(q);
             break;
         case MEM_:
+        case PART_:
             v = p->mem - q->mem;
             break;
         default:
@@ -127,27 +147,29 @@ static int order(const ROW *a, const ROW *b, int column, int down)
 static void show_list(void)
 {
     char b[40], old[40], row[200];
-    int i, k, column, down = 1, changed = 0;
-    if (main_list.data)
+    int i, k, column, down = 1, changed = 0, n = page[shown()].n;
+    const short *what = page[shown()].column;
+    CONTROL *t = page[shown()].table;
+    if (t->data)
     {
-        ((TABLE *)main_list.data)->order = order;
+        ((TABLE *)t->data)->order = order;
     }
-    for (i = table_rows(&main_list) - 1; i >= 0; i--)
+    for (i = table_rows(t) - 1; i >= 0; i--)
     {
-        PROC *p = proc_of((int)table_tag(&main_list, i));
+        PROC *p = proc_of((int)table_tag(t, i));
         if (!p || !wanted(p))
         {
-            table_delete(&main_list, i);
+            table_delete(t, i);
             changed = 1;
             continue;
         }
         p->seen = 2;
-        for (k = 0; k < COLUMNS; k++)
+        for (k = 0; k < n; k++)
         {
-            cell(p, k, b);
-            if (strcmp(b, table_cell(&main_list, i, k, old, sizeof old)))
+            cell(p, what[k], b);
+            if (strcmp(b, table_cell(t, i, k, old, sizeof old)))
             {
-                table_set_cell(&main_list, i, k, b);
+                table_set_cell(t, i, k, b);
                 changed = 1;
             }
         }
@@ -160,22 +182,22 @@ static void show_list(void)
             continue;
         }
         *row = 0;
-        for (k = 0; k < COLUMNS; k++)
+        for (k = 0; k < n; k++)
         {
-            cell(&procs[i], k, b);
+            cell(&procs[i], what[k], b);
             strcat(row, k ? "\t" : "");
             strcat(row, b);
         }
-        table_add(&main_list, row, 0, procs[i].pid);
+        table_add(t, row, 0, procs[i].pid);
         changed = 1;
     }
     if (!changed)
     {
         return;
     }
-    column = table_sorted(&main_list, &down);
-    table_sort(&main_list, column < 0 ? CPU_ : column, column < 0 ? 1 : down);
-    ctl_redraw(&main_list);
+    column = table_sorted(t, &down);
+    table_sort(t, column < 0 ? page[shown()].first : column, column < 0 ? 1 : down);
+    ctl_redraw(t);
 }
 
 static void show_line(void)
@@ -219,51 +241,152 @@ void on_list(FORM *f, CONTROL *c)
 
 /* ---- once in a while ---- */
 
+static FORM *const window[WINDOWS] = { &frm_main, &frm_cpum, &frm_cpuh, &frm_memm, &frm_memh };
+static MENUITEM *const window_entry[WINDOWS] = { &menu_m_w0, &menu_m_w1, &menu_m_w2, &menu_m_w3, &menu_m_w4 };
+static const char *const window_title[WINDOWS] = { "Task Manager", "CPU", "CPU History", "Memory", "Memory History" };
+
 static void show_all(void)
 {
-    if (!frm_main.win || frm_main.iconified)
+    char b[40], t[12];
+    int i;
+    for (i = 0; i < WINDOWS; i++)
     {
+        FORM *f = window[i];
+        if (!f->win)
+        {
+            continue;
+        }
+        if (f->iconified)                       /* the icon tells the figure too */
+        {
+            sprintf(b, i < 3 ? "CPU %s%%" : "Mem %s%%", permille(i < 3 ? all_user + all_sys : past_mem[(at + PAST - 1) % PAST], t));
+            form_title(f, b);
+            f->tag = 1;
+            form_redraw(f);
+        }
+        else
+        {
+            if (f->tag)
+            {
+                form_title(f, window_title[i]);
+                f->tag = 0;
+            }
+            if (i)
+            {
+                ctl_redraw(&f->ctl[0]);
+            }
+            else
+            {
+                show_list();
+                on_list(NULL, NULL);
+                show_line();
+            }
+        }
+    }
+}
+
+/* where the windows are the first time: the list at the left, the others beside it, or below it on a narrow screen */
+static void place_windows(void)
+{
+    GRECT d;
+    int left, wide, k;
+    wind_rect(0, WF_WORKXYWH, &d);
+    left = d.w * 2 / 3;
+    wide = d.w - left - 2;
+    if (wide >= 24 * app_cw && left >= frm_main.w * app_cw / 8 + 2 * app_cw)
+    {
+        form_place(&frm_main, d.x + 2, d.y + 2, left - 4, d.h * 3 / 4);
+        form_place(&frm_cpuh, d.x + left, d.y + 2, wide, d.h / 4);
+        form_place(&frm_memh, d.x + left, d.y + d.h / 4 + 6, wide, d.h / 4);
+        k = 12 * app_cw;
+        form_place(&frm_cpum, d.x + d.w - k - 2, d.y + d.h / 2 + 10, k, d.h / 4 - 8);
+        form_place(&frm_memm, d.x + d.w - 2 * k - 6, d.y + d.h / 2 + 10, k, d.h / 4 - 8);
         return;
     }
-    switch ((int)ctl_value(&main_page))
+    k = d.h * 11 / 16;
+    form_place(&frm_main, d.x, d.y, d.w - 2, k);
+    left = d.w / 6;
+    wide = d.w / 2 - left;
+    form_place(&frm_cpum, d.x, d.y + k + 2, left - 4, d.h - k - 4);
+    form_place(&frm_cpuh, d.x + left, d.y + k + 2, wide - 4, d.h - k - 4);
+    form_place(&frm_memm, d.x + d.w / 2, d.y + k + 2, left - 4, d.h - k - 4);
+    form_place(&frm_memh, d.x + d.w / 2 + left, d.y + k + 2, wide - 2, d.h - k - 4);
+}
+
+static void check_windows(void)
+{
+    int i;
+    for (i = 0; i < WINDOWS; i++)
     {
-        case 0:
-            show_list();
-            on_list(NULL, NULL);
-            break;
-        case 1:
-            ctl_redraw(&main_cpu);
-            break;
-        default:
-            ctl_redraw(&main_mem);
-            ctl_redraw(&main_who);
+        menu_check(window_entry[i], window[i]->win > 0);
     }
-    show_line();
+}
+
+/* a window that is closed is only out of sight: the menu brings it back */
+static void put_window(int i, int on)
+{
+    if (on)
+    {
+        form_show(window[i]);
+        show_all();
+    }
+    else if (window[i]->win)
+    {
+        form_close(window[i]);
+    }
+    check_windows();
+}
+
+static void toggle_window(int i)
+{
+    put_window(i, !window[i]->win);
+}
+
+static void all_windows(void)
+{
+    int i;
+    for (i = WINDOWS - 1; i >= 0; i--)
+    {
+        put_window(i, 1);
+    }
+}
+
+/* for scripts: out of the way, and back again */
+void windows_away(int away)
+{
+    static char was[WINDOWS];
+    int i;
+    for (i = WINDOWS - 1; i >= 0; i--)
+    {
+        if (away)
+        {
+            was[i] = window[i]->win > 0;
+            put_window(i, 0);
+        }
+        else if (was[i])
+        {
+            put_window(i, 1);
+            was[i] = 0;
+        }
+    }
+}
+
+void on_window_done(FORM *f, CONTROL *c)
+{
+    (void)f;
+    (void)c;
+    check_windows();
 }
 
 void take(void)
 {
     sample();
     show_all();
-    if (frm_main.win && frm_main.iconified)     /* the icon tells it too */
-    {
-        char b[40], t[12];
-        sprintf(b, "CPU %s %%", permille(all_user + all_sys, t));
-        form_title(&frm_main, b);
-        form_redraw(&frm_main);
-    }
 }
 
 static void tick(FORM *f, CONTROL *c)
 {
-    static int was;
     (void)f;
     (void)c;
-    if (was && !frm_main.iconified)
-    {
-        form_title(&frm_main, "TaskMan");
-    }
-    was = frm_main.iconified;
     if (!hold)
     {
         take();
@@ -278,6 +401,8 @@ void set_interval(int ms)
     menu_check(&menu_m_r2000, ms == 2000);
     menu_check(&menu_m_r5000, ms == 5000);
     menu_check(&menu_m_r10000, ms == 10000);
+    menu_check(&menu_m_r15000, ms == 15000);
+    menu_check(&menu_m_r20000, ms == 20000);
     app_every(ms, tick);
     set_setting_number("rate", ms);
 }
@@ -304,9 +429,9 @@ static void set_system(int on)
 static int picked(short *pid, int most)
 {
     int i, n = 0;
-    for (i = -1; (i = table_picked(&main_list, i)) >= 0 && n < most; )
+    for (i = -1; (i = table_picked(page[shown()].table, i)) >= 0 && n < most; )
     {
-        int k = (int)table_tag(&main_list, i);
+        int k = (int)table_tag(page[shown()].table, i);
         if (k > 0 && k != Pgetpid())
         {
             pid[n++] = k;
@@ -463,10 +588,45 @@ void on_bar(FORM *f, CONTROL *c)
     }
 }
 
+/* sorting from the menu, as a click on a column's head does it */
+static void sort_by(int what, int down)
+{
+    int i, k = shown(), was, d = 1;
+    was = table_sorted(page[k].table, &d);
+    if (what >= 0)
+    {
+        for (i = 0; i < page[k].n && page[k].column[i] != what; i++)
+        {
+        }
+        if (i == page[k].n)
+        {
+            return;
+        }
+        was = i;
+        d = what != NAME_;
+    }
+    d = down >= 0 ? down : d;
+    table_sort(page[k].table, was < 0 ? page[k].first : was, d);
+    ctl_redraw(page[k].table);
+}
+
+static void go_page(int k)
+{
+    if (!frm_main.win)
+    {
+        put_window(0, 1);
+    }
+    ctl_set(&main_page, k);
+    show_all();
+}
+
 void on_page(FORM *f, CONTROL *c)
 {
     (void)f;
     (void)c;
+    menu_check(&menu_m_tab0, !shown());
+    menu_check(&menu_m_tab1, shown());
+    menu_enable(&menu_m_bycpu, !shown());
     show_all();
 }
 
@@ -493,19 +653,6 @@ void on_key(FORM *f, CONTROL *c)
     }
 }
 
-void on_open(FORM *f, CONTROL *c)
-{
-    (void)f;
-    (void)c;
-}
-
-void on_main_done(FORM *f, CONTROL *c)
-{
-    (void)f;
-    (void)c;
-    app_quit();
-}
-
 void m_quit(FORM *f, CONTROL *c)
 {
     (void)f;
@@ -519,9 +666,19 @@ DO(m_kill, end_it(1))
 DO(m_up, nicer(-1))
 DO(m_down, nicer(1))
 DO(m_prio, ask_nice())
-DO(m_procs, ctl_set(&main_page, 0); show_all())
-DO(m_cpus, ctl_set(&main_page, 1); show_all())
-DO(m_mem, ctl_set(&main_page, 2); show_all())
+DO(m_w0, toggle_window(0))
+DO(m_w1, toggle_window(1))
+DO(m_w2, toggle_window(2))
+DO(m_w3, toggle_window(3))
+DO(m_w4, toggle_window(4))
+DO(m_wall, all_windows())
+DO(m_tab0, go_page(0); on_page(NULL, NULL))
+DO(m_tab1, go_page(1); on_page(NULL, NULL))
+DO(m_byname, sort_by(NAME_, -1))
+DO(m_bymem, sort_by(MEM_, -1))
+DO(m_bycpu, sort_by(CPU_, -1))
+DO(m_up1, sort_by(-1, 0))
+DO(m_down1, sort_by(-1, 1))
 DO(m_system, set_system(!hide_system))
 DO(m_hold, set_hold(!hold))
 DO(m_r500, set_interval(500))
@@ -529,11 +686,16 @@ DO(m_r1000, set_interval(1000))
 DO(m_r2000, set_interval(2000))
 DO(m_r5000, set_interval(5000))
 DO(m_r10000, set_interval(10000))
+DO(m_r15000, set_interval(15000))
+DO(m_r20000, set_interval(20000))
 
 void app_start(void)
 {
     port_open();
-    form_show(&frm_main);
+    place_windows();
+    sample();
+    all_windows();                              /* the list comes last, in front */
+    on_page(NULL, NULL);
     set_system(!setting_number("system", 1));
     set_interval((int)setting_number("rate", 1000));
     take();

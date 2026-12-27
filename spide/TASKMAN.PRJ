@@ -8,6 +8,10 @@ multitask 1
 init app_start
 with hints keyboard themes looks glass
 file "MAIN.FRM"
+file "CPUMETER.FRM"
+file "CPUHIST.FRM"
+file "MEMMETER.FRM"
+file "MEMHIST.FRM"
 file "ABOUT.FRM"
 file "PRIORITY.FRM"
 file "MAIN.C"
@@ -16,26 +20,44 @@ file "DRAW.C"
 file "PORT.C"
 menu "File"
  item "Quit\t^Q" click=m_quit
-menu "Program"
+menu "Process"
  item "Stop\t^S" click=m_stop
  item "Kill...\t^K" click=m_kill
  line
  item "More important\t^U" click=m_up
  item "Less important\t^D" click=m_down
  item "Priority...\t^R" click=m_prio
-menu "Show"
- item "Processes\tF1" click=m_procs
- item "Processors\tF2" click=m_cpus
- item "Memory\tF3" click=m_mem
+menu "View"
+ item "Task Manager\tF1" click=m_w0
+ item "CPU Meter\tF2" click=m_w1
+ item "CPU History\tF3" click=m_w2
+ item "Memory Meter\tF4" click=m_w3
+ item "Memory History\tF5" click=m_w4
+ line
+ item "Show All" click=m_wall
  line
  item "Without the system\t^H" click=m_system
  item "Hold the display\t^P" click=m_hold
+ line
+ item "CPU Tab" click=m_tab0
+ item "Memory Tab" click=m_tab1
+menu "Sort"
+ item "By Name" click=m_byname
+ item "By Memory" click=m_bymem
+ item "By CPU" click=m_bycpu
+ line
+ item "Ascending" click=m_up1
+ item "Descending" click=m_down1
 menu "Rate"
- item "Half a second" click=m_r500
- item "Second" click=m_r1000
+ item "0.5 seconds" click=m_r500
+ item "1 second" click=m_r1000
  item "2 seconds" click=m_r2000
  item "5 seconds" click=m_r5000
  item "10 seconds" click=m_r10000
+ item "15 seconds" click=m_r15000
+ item "20 seconds" click=m_r20000
 menu "Window"
+ item "Next\t^W" click=win_menu_next
+ line
  item "Theme..." click=theme_choose
  item "Show hints" click=hints_menu

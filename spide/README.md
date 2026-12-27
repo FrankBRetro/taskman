@@ -3,16 +3,20 @@
 The task manager for [SpriNTtoMac](https://github.com/FrankBRetro/SpriNTtoMac), with an interface made with SpIDE from the [spasm](https://github.com/FrankBRetro/spasm)
 project. It is a program of its own: the TaskMan in the folder above, for MultiTOS, FreeMiNT and MagiC, is as it was, and shares no code with this one.
 
-![Processes](docs/processes.png)
+![The five windows](docs/processes.png)
 
-![Processors](docs/processors.png)
+It works as the other TaskMan does, with the same five windows:
 
-- **Processes**: name, number, parent, state, share of one processor, time, memory and priority. A click on a column's head sorts by it. *Find* shows only the names with that text in
-  them.
-- **Processors**: a graph for each of the Mac's processors that SpriNT uses. Red is the kernel, blue are the programs.
-- **Memory**: how much is in use, and who has the most.
+- **Task Manager**: the programs, with *CPU* and *Memory*. A click on a column's head sorts by it. *Find* shows only the names with that text in them.
+- **CPU** and **CPU History**: how busy the processors are, now and before. Red is the kernel, blue are the programs. With room enough there is a graph for each of the Mac's processors
+  that SpriNT uses.
+- **Memory** and **Memory History**: how much is in use.
+- Closing a window only hides it, and the *View* menu shows it again, or all of them. The program remembers which are open and where.
+
+![Priority](docs/priority.png)
+
 - **Stop** asks the picked programs to end, **Kill** ends them after a question, the arrows give them more or less of the processor. Several can be picked, with Shift or Control.
-- **Program > Priority...** sets it by name, as SpriNT's process menu does: *Real time*, *Urgent*, *Display*, *Normal*, *Low* and *Idle*, or any number from -20 to 20. All threads
+- **Process > Priority...** sets it by name, as SpriNT's process menu does: *Real time*, *Urgent*, *Display*, *Normal*, *Low* and *Idle*, or any number from -20 to 20. All threads
   of the program get it. Numbers without a name are shown with their sign, such as +5.
 - *Hold the display* stops the clock, so that one can read. When the window is an icon, its title still tells the load.
 - Everything works with the keyboard, and *Window > Theme...* has the looks of other systems. Its windows are see-through as far as SpriNTtoMac or the user says.

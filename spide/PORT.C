@@ -143,9 +143,9 @@ static long command(char *cmd, char *arg)
         if (*arg)
         {
             n = atol(arg);
-            if (n < 100 || n > 10000)
+            if (n < 100 || n > 20000)
             {
-                return strex_fail("100 to 10000 thousandths of a second.");
+                return strex_fail("100 to 20000 thousandths of a second.");
             }
             set_interval((int)n);
         }
@@ -175,6 +175,10 @@ static long command(char *cmd, char *arg)
         {
             *w->name = 0;
         }
+    }
+    else if (!strcmp(cmd, "ICONIFY") || !strcmp(cmd, "UNICONIFY"))
+    {
+        windows_away(*cmd == 'I');
     }
     else if (!strcmp(cmd, "STOP") || !strcmp(cmd, "KILL"))
     {
