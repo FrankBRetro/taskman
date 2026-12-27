@@ -407,6 +407,38 @@ void set_interval(int ms)
     set_setting_number("rate", ms);
 }
 
+/* how solid the windows of this program are, on SpriNTtoMac: a menu as SprWin has it. 0: as the user has set it for all */
+static const short degree[] = { 0, 100, 90, 80, 65, 50 };
+static MENUITEM *const degree_entry[] = { &menu_m_g0, &menu_m_g100, &menu_m_g90, &menu_m_g80, &menu_m_g65, &menu_m_g50 };
+static int solid;
+
+int see_through(void)
+{
+    return solid && solid < 100 && glass_hook && glass_hook(GL_ON, NULL);
+}
+
+static void set_solid(int n)
+{
+    static CONTROL *const paper[] = { &main_list, &main_memlist, &cpum_view, &cpuh_view, &memm_view, &memh_view };
+    int i, k = 0;
+    for (i = 0; i < 6; i++)
+    {
+        k = degree[i] == n ? i : k;
+    }
+    solid = degree[k];
+    for (i = 0; i < 6; i++)                     /* what has white paper of its own goes with the rest */
+    {
+        paper[i]->glass = solid && solid < 100 ? solid : GLASS_USUAL;
+    }
+    k = app_glass(solid);
+    for (i = 0; i < 6; i++)
+    {
+        menu_check(degree_entry[i], degree[i] == solid);
+        menu_enable(degree_entry[i], k);
+    }
+    set_setting_number("solid", solid);
+}
+
 static void set_hold(int on)
 {
     hold = on;
@@ -681,6 +713,12 @@ DO(m_up1, sort_by(-1, 0))
 DO(m_down1, sort_by(-1, 1))
 DO(m_system, set_system(!hide_system))
 DO(m_hold, set_hold(!hold))
+DO(m_g0, set_solid(0))
+DO(m_g100, set_solid(100))
+DO(m_g90, set_solid(90))
+DO(m_g80, set_solid(80))
+DO(m_g65, set_solid(65))
+DO(m_g50, set_solid(50))
 DO(m_r500, set_interval(500))
 DO(m_r1000, set_interval(1000))
 DO(m_r2000, set_interval(2000))
@@ -692,6 +730,7 @@ DO(m_r20000, set_interval(20000))
 void app_start(void)
 {
     port_open();
+    set_solid((int)setting_number("solid", 0));
     place_windows();
     sample();
     all_windows();                              /* the list comes last, in front */

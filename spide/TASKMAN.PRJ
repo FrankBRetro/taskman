@@ -59,5 +59,12 @@ menu "Rate"
 menu "Window"
  item "Next\t^W" click=win_menu_next
  line
+ item "Background as set" click=m_g0
+ item "Background solid" click=m_g100
+ item "Background 90 %" click=m_g90
+ item "Background 80 %" click=m_g80
+ item "Background 65 %" click=m_g65
+ item "Background 50 %" click=m_g50
+ line
  item "Theme..." click=theme_choose
  item "Show hints" click=hints_menu

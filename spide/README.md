@@ -19,7 +19,9 @@ It works as the other TaskMan does, with the same five windows:
 - **Process > Priority...** sets it by name, as SpriNT's process menu does: *Real time*, *Urgent*, *Display*, *Normal*, *Low* and *Idle*, or any number from -20 to 20. All threads
   of the program get it. Numbers without a name are shown with their sign, such as +5.
 - *Hold the display* stops the clock, so that one can read. When the window is an icon, its title still tells the load.
-- Everything works with the keyboard, and *Window > Theme...* has the looks of other systems. Its windows are see-through as far as SpriNTtoMac or the user says.
+- Everything works with the keyboard, and *Window > Theme...* has the looks of other systems. 
+- **Window > Background** says how much of this program's windows is solid on SpriNTtoMac: 90, 80, 65 or 50 %, or all of it. The lists and graphs are see-through too then; text and
+  curves stay solid. *As set* takes what SpriNTtoMac or *Theme...* says for all programs, as before. It is kept in `TASKMAN.INF`.
 
 All figures come from SpriNT's texts below `U:\KERN`: nothing is read out of the kernel's memory. Without SpriNT the program only says so.
 

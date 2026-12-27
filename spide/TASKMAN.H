@@ -52,6 +52,7 @@ long run_time(const PROC *p);                   /* seconds */
 extern int hide_system, interval;               /* thousandths of a second */
 void take(void);                                /* a sample, and all is shown again */
 void set_interval(int ms);
+int see_through(void);                          /* the paper of the graphs is */
 void windows_away(int away);                    /* 0: those that went come back */
 char *permille(int v, char *b);                 /* "42.5" */
 

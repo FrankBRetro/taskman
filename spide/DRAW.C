@@ -8,8 +8,11 @@ enum { STEP = 2 };                              /* how wide a sample is */
 static void graph(int x, int y, int w, int h, const short *low, const short *high, int low_color, int high_color)
 {
     int i, n = (w - 2) / STEP;
-    draw_color(WHITE);
-    draw_box(x, y, w, h);
+    if (!see_through())
+    {
+        draw_color(WHITE);
+        draw_box(x, y, w, h);
+    }
     draw_color(LIGHT_GREY);
     for (i = 1; i < 4; i++)
     {

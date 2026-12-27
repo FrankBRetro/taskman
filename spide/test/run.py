@@ -88,6 +88,17 @@ class Tests(App):
     def test_sort(self):
         self.run_('expect FFRACT\nmenu Sort|By Name\nidle\nmenu Sort|Descending\nidle\nshot s.ppm\nmenu View|Memory Tab\nidle\nmenu Sort|By Memory\nidle\nclicktext DOZE\nkey ^R\nidle\nexpect DOZE (15)\nclicktext Cancel\nkey ^Q\n')
 
+    def test_background(self):                  # how solid the windows are: for this program alone, kept for the next time; greyed where there is no such thing
+        mac = dict(EMU_COLOURS=256, EMU_GLASS=100)
+        out = self.run_('expect FFRACT\nmenu Window|Background 65\nidle\nshot g.ppm\nkey ^Q\n', **mac)
+        self.assertIn('GLASS 65 1', out)
+        self.assertRegex(self.get('TASKMAN.INF'), r'solid\D+65')
+        self.assertNotIn('glass', self.get('../THEME.INF') if self.there('../THEME.INF') else '')
+        out = self.run_('expect FFRACT\nidle\nmenu Window|Background as set\nidle\nkey ^Q\n', **mac)
+        self.assertLess(out.index('GLASS 65 1'), out.rindex('GLASS 100 1'))
+        self.assertNotIn('GLASS 65', self.run_('expect FFRACT\nidle\nkey ^Q\n', **mac))
+        self.assertNotIn('GLASS 65', self.run_('expect FFRACT\nidle\nkey ^Q\n'))
+
     def test_hold(self):
         self.run_('expect FFRACT\nkey ^P\nhost rm -r KERN/9\nidle 3\nexpect FFRACT\nkey ^P\nidle 2\nabsent FFRACT\nmenu Rate|10 sec\nkey ^Q\n')
         self.assertIn('10000', self.get('TASKMAN.INF'))
