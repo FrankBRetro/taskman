@@ -1,4 +1,4 @@
-# TaskMan, FLoad and FPulse
+# TaskMan, FLoad, FPulse and Fprio
 
 GEM system monitors for the Atari ST, STE, TT and Falcon running
 **MultiTOS** or **FreeMiNT**.
@@ -72,6 +72,19 @@ Usage: `fload.app [-i seconds] [-n]`. `-n` turns off the idle meter.
 - Colours follow the system palette (light or dark), as in TaskMan.
 - The desk menu entry is **FPULSE**.
 
+## Fprio
+
+A small window with a processor in it, for the corner of the screen. **It does nothing until you click it**: no timer, no sampling. Then it looks for half a second and shows the five busiest programs with their share of the processor. Each has a submenu:
+
+- its **nice level**, from *First* (-10) over *Normal* (0) to *When all is idle* (20), with a tick at the present one
+- **Pause** and **Go on**
+- **Quit**: a GEM program is asked to end, others get SIGTERM
+- **Kill**, after a question
+
+The kernel and the AES are not in the list. Under SpriNT a program counts with all of its threads, and the share is of all processors. The menu is also there with Space or Return, and `Ctrl+Q` quits. Its place is kept in `FPRIO.INF`.
+
+It needs an AES with pop-up menus (MultiTOS 4.1, SpriNT) and a MiNT kernel; MagiC does not tell how much time a program has used.
+
 ## MagiC
 
 All three programs also support **MagiC**, following the MagiC 6 developer documentation. MagiC has a `u:\proc` directory but keeps no CPU time or priority per process. So under MagiC the monitors measure CPU use by sampling, 200 times a second, which process is running. They use the same method as MSHELL's `ps` and `top`:
@@ -97,6 +110,7 @@ Ready-built 68000 programs are in [`bin/`](bin):
 - [`bin/taskman.app`](bin/taskman.app): TaskMan
 - [`bin/fload.app`](bin/fload.app): FLoad
 - [`bin/fpulse.app`](bin/fpulse.app): FPulse
+- [`bin/fprio.app`](bin/fprio.app): Fprio
 
 They run on the ST, STE, TT and Falcon under MultiTOS, FreeMiNT or
 MagiC. Copy them to your system and run them. They are built with
@@ -128,6 +142,7 @@ make                    # all three programs, 68000 code
 make taskman            # TaskMan only
 make fload              # FLoad only (built in FLOAD/)
 make fpulse             # FPulse only (built in FPULSE/)
+make fprio              # Fprio only (built in FPRIO/)
 make CPU=-m68020-60     # 68020-68060
 make CPU=-mcpu=5475     # FireBee / ColdFire
 make LIBCMINI=/opt/libcmini   # libcmini installed somewhere else

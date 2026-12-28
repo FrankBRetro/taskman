@@ -7,7 +7,7 @@ enum { STEP = 2 };                              /* how wide a sample is */
 /* the last samples, the newest on the right: low, and high on top of it */
 static void graph(int x, int y, int w, int h, const short *low, const short *high, int low_color, int high_color)
 {
-    int i, n = (w - 2) / STEP;
+    int i, m, n = (w - 2) / STEP;
     if (!see_through())
     {
         draw_color(WHITE);
@@ -19,18 +19,27 @@ static void graph(int x, int y, int w, int h, const short *low, const short *hig
         draw_line(x, y + h * i / 4, x + w - 1, y + h * i / 4);
     }
     n = n > samples ? samples : n;
-    for (i = 0; i < n; i++)
+    for (i = 0; i < n; i = m)                   /* samples of the same height are one box: that is much quicker on an ST */
     {
-        int k = (at - 1 - i + 2 * PAST) % PAST, left = x + w - 1 - (i + 1) * STEP, a = (long)low[k] * (h - 2) / 1000, b = high ? (long)high[k] * (h - 2) / 1000 : 0;
+        int k = (at - 1 - i + 2 * PAST) % PAST, a = (long)low[k] * (h - 2) / 1000, b = high ? (long)high[k] * (h - 2) / 1000 : 0, left;
+        for (m = i + 1; m < n; m++)
+        {
+            k = (at - 1 - m + 2 * PAST) % PAST;
+            if ((long)low[k] * (h - 2) / 1000 != a || (high ? (long)high[k] * (h - 2) / 1000 : 0) != b)
+            {
+                break;
+            }
+        }
+        left = x + w - 1 - m * STEP;
         if (a)
         {
             draw_color(low_color);
-            draw_box(left, y + h - 1 - a, STEP, a);
+            draw_box(left, y + h - 1 - a, (m - i) * STEP, a);
         }
         if (b)
         {
             draw_color(high_color);
-            draw_box(left, y + h - 1 - a - b, STEP, b);
+            draw_box(left, y + h - 1 - a - b, (m - i) * STEP, b);
         }
     }
     draw_color(BLACK);

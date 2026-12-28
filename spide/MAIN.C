@@ -178,6 +178,25 @@ static int order(const ROW *a, const ROW *b, int column, int down)
     return v < 0 ? -1 : v > 0 ? 1 : p->pid - q->pid;
 }
 
+/* is there anything new to show? Text from numbers takes 2 ms on an ST, and there are eight in a line */
+static int same(PROC *p)
+{
+    long now[7];
+    now[0] = (long)p->load << 16 | (p->parent & 0xffff);
+    now[1] = (long)p->state << 16 | (p->nice & 0xffff);
+    now[2] = run_time(p);
+    now[3] = p->mem;
+    now[4] = (long)p->cpu << 16 | (p->threads & 0xffff);
+    now[5] = (long)shown() << 16 | (ncpus & 0xffff);
+    now[6] = mem_all;
+    if (!memcmp(now, p->shown, sizeof now))
+    {
+        return 1;
+    }
+    memcpy(p->shown, now, sizeof now);
+    return 0;
+}
+
 /* only what is different is written, so that the choice and the place stay as they are */
 static void show_list(void)
 {
@@ -199,7 +218,7 @@ static void show_list(void)
             continue;
         }
         p->seen = 2;
-        for (k = 0; k < n; k++)
+        for (k = same(p) ? n : 0; k < n; k++)
         {
             cell(p, what[k], b);
             if (strcmp(b, table_cell(t, i, k, old, sizeof old)))
@@ -232,7 +251,7 @@ static void show_list(void)
     }
     column = table_sorted(t, &down);
     table_sort(t, column < 0 ? page[shown()].first : column, column < 0 ? 1 : down);
-    ctl_redraw(t);
+    table_refresh(t);
 }
 
 static void show_line(void)
@@ -431,14 +450,29 @@ void take(void)
     show_all();
 }
 
+static long clock200(void)
+{
+    return *(volatile long *)0x4ba;
+}
+
+/* on a slow or a busy machine there is more time between two of them than the user has set: it never takes more than a third of the processor */
 static void tick(FORM *f, CONTROL *c)
 {
+    static long now;
+    long wait = interval, t = Supexec(clock200);
     (void)f;
     (void)c;
     if (!hold)
     {
         take();
+        t = (Supexec(clock200) - t) * 5 * 2;
+        wait = t > wait ? t > 20000 ? 20000 : t : wait;
     }
+    if (wait != interval || (now && now != interval))
+    {
+        app_every(wait, tick);
+    }
+    now = wait;
 }
 
 void set_interval(int ms)

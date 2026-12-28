@@ -16,6 +16,7 @@ typedef struct
     unsigned long user, sys, before;            /* ticks of 5 ms; before: both, the last time */
     long mem;                                   /* bytes */
     short seen, is_new;
+    long shown[7];                              /* what the list has shown: only what is different is made into text again */
 } PROC;
 
 typedef struct
