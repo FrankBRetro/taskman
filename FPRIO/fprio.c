@@ -454,9 +454,17 @@ static void show_menu(void)
         now[k++] = *p;
     }
     nnow = k;
+    if (sum > all)                              /* on a busy machine it takes a while to look: the shares are still those of one whole */
+        all = sum;
     for (i = 0; i < nnow; i++)                  /* in per cent of all processors */
         now[i].used = percent(now[i].used, all);
     qsort(now, nnow, sizeof *now, by_use);
+    for (i = TOP; i < nnow; i++)                /* one that was set back may use nothing at all: it stays in the menu, or how would it come back */
+        if (now[i].nice >= 10)
+        {
+            now[TOP - 1] = now[i];
+            break;
+        }
     fill_menus(percent(idle >= 0 && all > (unsigned long)(idle - idle0) ? all - (idle - idle0) : idle >= 0 ? 0 : sum, all));
 
     /* above the window or below it, wherever there is room */
