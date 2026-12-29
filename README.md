@@ -81,7 +81,7 @@ A small window with a processor in it, for the corner of the screen. **It does n
 - **Quit**: a GEM program is asked to end, others get SIGTERM
 - **Kill**, after a question
 
-The kernel and the AES are not in the list. Under SpriNT a program counts with all of its threads, and the share is of all processors. The menu is also there with Space or Return, and `Ctrl+Q` quits. Its place is kept in `FPRIO.INF`.
+The kernel and the AES are not in the list. Under SpriNT a program counts with all of its threads, and the share is of all processors. The menu is also there with Space or Return, and `Ctrl+Q` quits. "Live window" in the menu, or the key `L`, turns the icon into a small list of the same programs that is renewed every three seconds; a click on it shows the menu at once. Its place, and whether it is the list, are kept in `FPRIO.INF`.
 
 It needs an AES with pop-up menus (MultiTOS 4.1, SpriNT) and a MiNT kernel; MagiC does not tell how much time a program has used.
 
