@@ -1090,6 +1090,8 @@ int main(int argc, char *argv[])
         cleanup();
         return 1;
     }
+    if (aes_global[0] >= 0x400)
+        shel_write(9, 1, 0, NULL, NULL);    /* we know AP_TERM: whoever wants us to end can say so */
 
     menu_register(ap_id, "  FLoad ");
     graf_mouse(ARROW, NULL);

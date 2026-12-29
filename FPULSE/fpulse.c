@@ -1521,6 +1521,8 @@ int main(void)
     ap_id = appl_init();
     if (ap_id < 0)
         return 1;
+    if (aes_global[0] >= 0x400)
+        shel_write(9, 1, 0, NULL, NULL);    /* we know AP_TERM: whoever wants us to end can say so */
     menu_register(ap_id, "  FPULSE ");     /* desk menu entry */
     graf_mouse(ARROW, NULL);
 
