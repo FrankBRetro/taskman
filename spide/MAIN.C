@@ -69,13 +69,17 @@ static int wanted(const PROC *p)
 static void nice_text(int nice, char *b)
 {
     int i = level_of(nice);
-    if (i >= 0)
+    if (!has_classes())
+    {
+        sprintf(b, nice ? "%+d" : "%d", nice);
+    }
+    else if (nice == level[i].nice)
     {
         strcpy(b, level[i].name);
     }
     else
     {
-        sprintf(b, "%+d", nice);
+        sprintf(b, "%s %+d", level[i].name, nice);
     }
 }
 
@@ -107,12 +111,22 @@ static void cell(const PROC *p, int column, char *b)
                 sprintf(b, "runs, %d", p->cpu + 1);             /* the number of its graph */
                 break;
             }
-            strcpy(b, p->state == 'R' ? "runs" : p->state == 'S' ? "waits" : p->state == 'D' ? "reads" : p->state == 'T' ? "stopped" : p->state == 'Z' ? "has ended" : "?");
+            strcpy(b, p->state == 'R' ? "runs" : p->state == 'S' ? "waits" : p->state == 'D' ? "reads" : p->state == 'T' ? "stopped" : p->state == 'Z' ? "has ended" : p->state == '-' ? "-" : "?");
             break;
         case CPU_:
+            if (no_times())
+            {
+                strcpy(b, "-");
+                break;
+            }
             permille(p->load, b);
             break;
         case TIME_:
+            if (is_magic())                     /* what MCPU.PRG has seen is only since it was started */
+            {
+                strcpy(b, "-");
+                break;
+            }
             t = run_time(p);
             sprintf(b, "%02ld:%02ld:%02ld", t / 3600, t / 60 % 60, t % 60);
             break;
@@ -123,6 +137,11 @@ static void cell(const PROC *p, int column, char *b)
             permille(mem_all > 1000 ? (int)(p->mem / 1024 / (mem_all / 1000)) : 0, b);
             break;
         default:
+            if (is_magic())
+            {
+                strcpy(b, "-");
+                break;
+            }
             nice_text(p->nice, b);
     }
 }
@@ -260,7 +279,7 @@ static void show_line(void)
     static char last[180];
     if (no_kernel)
     {
-        strcpy(b, "U:\\KERN\\CPUS is not there: this TaskMan needs SpriNT.");
+        strcpy(b, "This system does not tell which programs run: it takes SpriNT, MiNT or MagiC.");
     }
     else
     {
@@ -280,6 +299,11 @@ static void show_line(void)
                     (mem_all - mem_free + 512) / 1024, (mem_all + 512) / 1024, load_average);
         }
     }
+    if (!no_kernel && !*load_average)           /* MultiTOS and MagiC do not count that */
+    {
+        *strstr(b, "  load ") = 0;
+        strcat(b, no_times() ? "  (start MCPU.PRG for the processor)" : "");
+    }
     if (strcmp(b, last))
     {
         strcpy(last, b);
@@ -297,10 +321,11 @@ void on_list(FORM *f, CONTROL *c)
     (void)c;
     for (i = 0; i < 5; i++)
     {
-        toolbar_enable(&main_bar, i, on);
+        toolbar_enable(&main_bar, i, on && (i < 2 || !is_magic()));
     }
     menu_enable(&menu_m_stop, on);
     menu_enable(&menu_m_kill, on);
+    on = on && !is_magic();                     /* it has no priorities */
     menu_enable(&menu_m_up, on);
     menu_enable(&menu_m_down, on);
     menu_enable(&menu_m_prio, on);
@@ -656,12 +681,12 @@ static void nicer(int by)
 /* the dialog for it */
 static void show_nice(int nice)
 {
-    static CONTROL *const radio[LEVELS] = { &prio_l0, &prio_l1, &prio_l2, &prio_l3, &prio_l4, &prio_l5 };
+    static CONTROL *const radio[LEVELS] = { &prio_l0, &prio_l1, &prio_l2, &prio_l3 };
     char b[12];
     int i;
     for (i = 0; i < LEVELS; i++)
     {
-        ctl_set(radio[i], i == level_of(nice));
+        ctl_set(radio[i], has_classes() ? i == level_of(nice) : nice == level[i].nice);
     }
     sprintf(b, nice ? "%+d" : "%d", nice);
     ctl_set_text(&prio_number, b);
@@ -701,6 +726,12 @@ static void ask_nice(void)
         sprintf(b, p->owner ? "%.19s, thread %d, now %s" : "%.19s (%d), now %s", p->name, p->pid, now);
     }
     ctl_set_text(&prio_who, b);
+    if (!has_classes())                         /* MiNT, MultiTOS: these are only numbers there */
+    {
+        ctl_set_text(&prio_l0, "First");
+        ctl_set_text(&prio_l1, "Before others");
+        ctl_set_text(&prio_l3, "When all is idle");
+    }
     ctl_set(&prio_value, nice);
     show_nice(nice);
     if (!form_modal(&frm_prio))

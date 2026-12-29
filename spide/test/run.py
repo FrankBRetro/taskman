@@ -64,12 +64,12 @@ class Tests(App):
         for x in 'PKILL 12 15', 'PKILL 12 9', 'PKILL 15 9', 'PRENICE 15 -1', 'PRENICE 15 1':
             self.assertIn(x, out)
 
-    def test_priority(self):                    # by name, as SpriNT's process menu has it, or a number with its sign; every thread gets it
-        ask = 'menu Sort|By Memory\nidle\nexpect +5\nexpect -2\nexpect Normal\nclicktext FFRACT\nkey ^R\nidle\nexpect FFRACT (9), now +5\nshot p.ppm\nclicktext Idle\nidle\nexpect +20\nshot q.ppm\nclicktext OK\nidle\nkey ^Q\n'
-        out = self.run_(ask)
+    def test_priority(self):                    # SpriNT's classes by name, for another kernel other words; or a number with its sign; every thread gets it
+        ask = 'menu Sort|By Memory\nidle\nexpect +5\nexpect -2\nexpect %s\nclicktext FFRACT\nkey ^R\nidle\nexpect FFRACT (9), now %s+5\nclicktext %s\nidle\nexpect +20\nclicktext OK\nidle\nkey ^Q\n'
+        out = self.run_(ask % ('0', '', 'When all is idle'))
         self.assertEqual([x for x in out.split('\n') if 'PRENICE' in x], ['PRENICE 9 15'])
         self.put('SPRLIST', self.listed())
-        out = self.run_(ask)
+        out = self.run_(ask % ('Normal', 'Normal ', 'Low'))
         self.assertEqual([x for x in out.split('\n') if 'PRENICE' in x], ['PRENICE 9 15', 'PRENICE 31 12'])
         out = self.run_('menu Sort|By Memory\nidle\nexpect +5\nclicktext FFRACT\nkey ^R\nidle\nclicktext Low\nidle\nclicktext Cancel\nidle\nkey ^Q\n')
         self.assertNotIn('PRENICE', out)
@@ -90,7 +90,7 @@ class Tests(App):
         self.put('SPRLIST', self.listed())
         self.put('LATER', self.listed(1))
         later = 'host cp LATER SPRLIST\nhost cp -r NEXT/KERN/. KERN\nuntil 125.0\n'
-        out = self.run_('expect 8 programs, 11 threads\nexpect    thread\n' + later + 'expect runs, 3\nexpect 75.0\nshot t.ppm\nmenu Sort|By Name\nidle\nexpect    Sound\nexpect Real time\nshot n.ppm\nclicktext    Sound\nidle\nkey ^R\nidle\nexpect Sound, thread 41, now Real time\nclicktext Idle\nidle\nclicktext OK\nidle\n'
+        out = self.run_('expect 8 programs, 11 threads\nexpect    thread\n' + later + 'expect runs, 3\nexpect 75.0\nshot t.ppm\nmenu Sort|By Name\nidle\nexpect    Sound\nexpect Real time\nshot n.ppm\nclicktext    Sound\nidle\nkey ^R\nidle\nexpect Sound, thread 41, now Real time\nclicktext Low\nidle\nclicktext OK\nidle\n'
                         'key ^K\nexpect Kill DOZE (15)\nclicktext Yes\nidle\nkey ^T\nidle\nabsent Sound\nabsent runs, 3\nexpect FFRACT\nkey ^Q\n')
         self.assertEqual([x for x in out.split('\n') if 'PRENICE' in x or 'PKILL' in x], ['PRENICE 41 40', 'PKILL 15 9'])
         self.run_('expect 8 programs, 11 threads\nabsent runs, 3\nmenu View|Threads\nidle\nexpect runs, 3\nmenu View|Memory Tab\nidle\nabsent runs, 3\nkey ^Q\n')
@@ -128,7 +128,7 @@ class Tests(App):
 
     def test_no_sprint(self):
         shutil.rmtree(os.path.join(self.d, 'KERN'))
-        self.run_('expect needs SpriNT\nkey ^Q\n')
+        self.run_('expect it takes SpriNT, MiNT or MagiC\nkey ^Q\n')
 
 
 if __name__ == '__main__':

@@ -5,6 +5,6 @@ label l1 220 6 40 16 "Find:"
 edit find 264 6 144 16 "" max=20 change=on_find hint="Only programs with this in their name"
 check system 424 6 176 16 "Without the system" click=on_system hint="Leaves out the kernel, the AES and what belongs to them"
 tabs page 8 28 600 160 "CPU\nMemory" change=on_page across=stretch down=stretch
-table list 16 54 584 128 "Name:12\nPID:5>\nParent:6>\nState:8\nCPU %:6>\nTime:9\nKB:7>\nPriority:9" page=1 across=stretch down=stretch change=on_list
+table list 16 54 584 128 "Name:11\nPID:4>\nParent:6>\nState:8\nCPU %:6>\nTime:9\nKB:6>\nPriority:14" page=1 across=stretch down=stretch change=on_list
 table memlist 16 54 584 128 "Name:14\nPID:6>\nMemory KB:11>\n% RAM:8>\nState:10\nParent:7>" page=2 across=stretch down=stretch change=on_list
 label line 8 192 600 16 "" across=stretch down=bottom

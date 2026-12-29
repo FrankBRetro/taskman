@@ -26,7 +26,7 @@ typedef struct
     short *past_user, *past_sys;
 } CPU;
 
-enum { LEVELS = 6 };
+enum { LEVELS = 4 };
 
 typedef struct
 {
@@ -34,9 +34,20 @@ typedef struct
     const char *name;
 } LEVEL;
 
+/* what SpriNT's spr_list(1, ...) gives for each process and each thread */
+typedef struct
+{
+    short pid, tgid, parent;                    /* tgid: the process that a thread belongs to */
+    char state, cpu;
+    unsigned long user, sys, mem;
+    char name[16];
+    short nice, reserved[3];
+} LISTED;
+
 /* KERNEL.C */
-extern const LEVEL level[LEVELS];               /* the priorities that have a name in SpriNT's process menu */
-int level_of(int nice);                         /* -1: it has no name */
+extern const LEVEL level[LEVELS];               /* the four classes of priority, as in SpriNT's process menu */
+int level_of(int nice);                         /* the class that it is in */
+int has_classes(void);                          /* SpriNT's names mean something here */
 int set_nice(const PROC *p, int nice);          /* with all its threads; 0: the kernel does not allow it */
 extern PROC *procs;
 extern int nprocs, ncpus, at, samples, no_kernel;             /* at: where the next sample goes in the graphs */
@@ -50,6 +61,12 @@ PROC *proc_of(int pid);
 int is_system(const PROC *p);
 PROC *process_of(PROC *p);                      /* of a thread: its process; of a process: itself */
 long run_time(const PROC *p);                   /* seconds */
+
+/* OTHERS.C: MiNT, MultiTOS, MagiC */
+int others_listed(const LISTED **to, long *ticks, long *idle);
+void others_memory(long *all, long *left);
+int is_magic(void);
+int no_times(void);                             /* MagiC without MCPU.PRG */
 
 /* MAIN.C */
 extern int hide_system, interval;               /* thousandths of a second */

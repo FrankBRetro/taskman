@@ -7,14 +7,12 @@
 /*
  * Fprio for MultiTOS / FreeMiNT / SpriNT (GEM)
  *
- * A small window with a processor in it.  It does nothing at all until it is
- * clicked: no timer, no sampling.  Then it looks for half a second who uses the
- * processor, and a menu shows the five busiest programs.  Each has a submenu:
- * its nice level, pause and go on, quit and kill.
+ * A small list of the five busiest programs, renewed every three seconds.  Under SpriNT
+ * it sleeps while another workspace is shown.  A click on it shows a menu with the same
+ * programs, and each has a submenu: its priority, pause and go on, quit and kill.
  *
- * "Live window" in that menu, or L, makes it a small list of the same programs that
- * is renewed every three seconds; a click on it shows the menu at once.  Under
- * SpriNT it sleeps while another workspace is shown.
+ * "Live window" in that menu, or L, makes it a processor icon that does nothing at all
+ * until it is clicked: no timer, no sampling.  Then it looks for half a second first.
  *
  * Where the figures come from:
  *   SpriNT    gemdos(0x1fe): every process and thread, and the time of each processor
@@ -271,26 +269,38 @@ static int percent(unsigned long part, unsigned long all)
 #define M_OBS       (M_LIVE + 1)
 #define M_WIDE      25
 
-static const char *const nice_name[] =
+/* SpriNT has four classes of priority; for another kernel these are only numbers */
+static const char *const class_name[] =
+{
+    "Real time", "Display", "Normal", "Low"
+};
+static const short class_value[] = { -20, -5, 0, 20 };
+static const char *const plain_name[] =
 {
     "First", "Before others", "Normal", "After others", "Later", "When all is idle"
 };
-static const short nice_value[] = { -10, -5, 0, 5, 10, 20 };
-#define NICES       6
-#define S_LINE      (NICES + 1)
-#define S_PAUSE     (NICES + 2)
-#define S_QUIT      (NICES + 3)
-#define S_KILL      (NICES + 4)
-#define S_OBS       (NICES + 5)
+static const short plain_value[] = { -10, -5, 0, 5, 10, 20 };
+#define MAX_NICES   6
+static short nices, classes;
+static const char *const *nice_name;
+static const short *nice_value;
+/* the class that a nice value is in */
+#define CLASS_OF(n) ((n) <= -20 ? 0 : (n) < 0 ? 1 : (n) < 20 ? 2 : 3)
+#define S_LINE      (nices + 1)
+#define S_PAUSE     (nices + 2)
+#define S_QUIT      (nices + 3)
+#define S_KILL      (nices + 4)
+#define S_OBS       (nices + 5)
+#define MAX_S_OBS   (MAX_NICES + 5)
 #define S_WIDE      23
 
-static OBJECT main_tree[M_OBS], sub_tree[TOP][S_OBS];
-static char main_text[M_OBS][M_WIDE + 1], sub_text[TOP][S_OBS][S_WIDE + 1];
+static OBJECT main_tree[M_OBS], sub_tree[TOP][MAX_S_OBS];
+static char main_text[M_OBS][M_WIDE + 1], sub_text[TOP][MAX_S_OBS][S_WIDE + 1];
 static MENU sub_menu[TOP];
 
 static short ap_id, vh, win = -1, char_w, char_h;
 static GRECT desk;
-static int live, busy_now;      /* the list; the processor, in per cent */
+static int live = 1, busy_now;  /* the list, as long as the user does not want the icon; the processor, in per cent */
 
 static void line_of(char *s, int wide)
 {
@@ -325,6 +335,10 @@ static int make_menus(void)
 {
     int i;
 
+    classes = SPR_LIST(1, 0L, 0) > 0;
+    nices = classes ? 4 : MAX_NICES;
+    nice_name = classes ? class_name : plain_name;
+    nice_value = classes ? class_value : plain_value;
     make_tree(main_tree, M_OBS, M_WIDE, main_text[0], M_WIDE + 1);
     line_of(main_text[M_LINE], M_WIDE);
     line_of(main_text[M_LINE2], M_WIDE);
@@ -372,10 +386,10 @@ static void fill_menus(int busy)
         }
         sprintf(s, "  %-13.13s %3d%%   ", p->name, percent(p->used, 100));
         s[M_WIDE - 2] = mark;
-        for (k = 0; k < NICES; k++)
+        for (k = 0; k < nices; k++)
         {
             sprintf(sub_text[i][k + 1], "  %-16s %3d ", nice_name[k], nice_value[k]);
-            sub_tree[i][k + 1].ob_state = p->nice == nice_value[k] ? OS_CHECKED : 0;
+            sub_tree[i][k + 1].ob_state = (classes ? k == CLASS_OF(p->nice) : p->nice == nice_value[k]) ? OS_CHECKED : 0;
         }
         strcpy(sub_text[i][S_PAUSE], p->state == 'T' ? "  Go on" : "  Pause");
         strcpy(sub_text[i][S_QUIT], "  Quit");
@@ -556,7 +570,7 @@ static void show_menu(void)
         return;
     p = &now[i];
     k = r.mn_item;
-    if (k >= 1 && k <= NICES)
+    if (k >= 1 && k <= nices)
         set_nice(p, nice_value[k - 1]);
     else if (k == S_PAUSE)
         Pkill(p->pid, p->state == 'T' ? SIG_CONT : SIG_STOP);
@@ -750,6 +764,7 @@ static void place(GRECT *o, int save)
     }
     at[0] = desk.g_x + 8;
     at[1] = desk.g_y + desk.g_h - o->g_h - 8;
+    was_live = live;
     fd = Fopen("FPRIO.INF", 0);
     if (fd >= 0)
     {

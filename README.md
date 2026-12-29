@@ -18,7 +18,7 @@ A task manager in the style of a modern activity monitor.
 - **Light and dark themes.** The startup theme follows the system palette. In 2- to 256-colour modes TaskMan uses the system palette as it is and never changes it. Each colour is the nearest existing one that still contrasts with its background. True-colour modes get exact colours.
 - Sample rate from 0.5 to 20 seconds (Rate menu). Any window can be hidden or shown from the View menu.
 
-**Under SpriNT**, which has threads, each program's threads are listed below it, with their own state, nice level, % CPU and time; the program shows the sum. **View > Threads** leaves them out. Nice works on one thread or, for a program, on all of its threads; Stop and Kill always mean the whole program. TaskMan finds out by itself: under MultiTOS, FreeMiNT and MagiC nothing is different.
+**Under SpriNT**, which has threads, each program's threads are listed below it, with their own state, nice level, % CPU and time; the program shows the sum. **View > Threads** leaves them out. Nice works on one thread or, for a program, on all of its threads; Stop and Kill always mean the whole program. The priority is shown as one of SpriNT's four classes, *Low*, *Normal*, *Display* and *Real time*. TaskMan finds out by itself: under MultiTOS, FreeMiNT and MagiC nothing is different.
 
 All process information comes from `u:\proc`, so no `u:\kern` is needed. Kernel and user time come from each process's own accounting in the MiNT kernel.
 
@@ -74,14 +74,15 @@ Usage: `fload.app [-i seconds] [-n]`. `-n` turns off the idle meter.
 
 ## Fprio
 
-A small window with a processor in it, for the corner of the screen. **It does nothing until you click it**: no timer, no sampling. Then it looks for half a second and shows the five busiest programs with their share of the processor. Each has a submenu:
+A small list of the five busiest programs with their share of the processor, for the corner of the screen. It looks every three seconds, which takes about 5 % of an 8 MHz ST. A click on it opens a menu with the same programs. Each has a submenu:
 
 - its **nice level**, from *First* (-10) over *Normal* (0) to *When all is idle* (20), with a tick at the present one
+  - under SpriNT its **class** instead, as the SpriNTer, SpriNT's scheduler, has them: *Real time*, *Display*, *Normal*, *Low*
 - **Pause** and **Go on**
 - **Quit**: a GEM program is asked to end, others get SIGTERM
 - **Kill**, after a question
 
-The kernel and the AES are not in the list. Under SpriNT a program counts with all of its threads, and the share is of all processors. The menu is also there with Space or Return, and `Ctrl+Q` quits. "Live window" in the menu, or the key `L`, turns the icon into a small list of the same programs that is renewed every three seconds; a click on it shows the menu at once. Its place, and whether it is the list, are kept in `FPRIO.INF`.
+The kernel and the AES are not in the list. Under SpriNT a program counts with all of its threads, and the share is of all processors. The menu is also there with Space or Return, and `Ctrl+Q` quits. "Live window" in the menu, or the key `L`, turns the list into a small processor icon, and back. The icon **does nothing until you click it**: no timer, no sampling; then it looks for half a second first. Its place, and whether it is the list, are kept in `FPRIO.INF`.
 
 It needs an AES with pop-up menus (MultiTOS 4.1, SpriNT) and a MiNT kernel; MagiC does not tell how much time a program has used.
 

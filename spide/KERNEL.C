@@ -4,6 +4,7 @@
  *   U:\KERN\LOADAVG       "0.12 0.30 0.21 1/23 45"
  *   U:\KERN\23\STAT       as in Linux: pid (name) state parent ... user system ... nice ... memory
  * and spr_list() gives all processes and their threads in one go. Kernels from before it was there have the texts only, without threads.
+ * What other kernels tell comes from OTHERS.C.
  * Copyright (c) 2026 Francis C Bullen. SPDX-License-Identifier: MIT (see LICENSE) */
 #include "TASKMAN.H"
 #include <folder.h>
@@ -20,9 +21,13 @@ long mem_all, mem_free;
 char load_average[40];
 short all_user, all_sys;
 
-const LEVEL level[LEVELS] = { { -20, "Real time" }, { -12, "Urgent" }, { -6, "Display" }, { 0, "Normal" }, { 8, "Low" }, { 20, "Idle" } };
+/* the four classes of SpriNT; for another kernel the nice level is only a number: has_classes().
+ * The program in front gets the second one from the AES */
+const LEVEL level[LEVELS] = { { -20, "Real time" }, { -5, "Display" }, { 0, "Normal" }, { 20, "Low" } };
 
-static int room;
+static int room, is_sprint;
+
+static void note_cpu(CPU *c, unsigned long user, unsigned long sys, unsigned long all);
 
 /* a small text; 0: there is none */
 static int text_of(const char *path, char *b, int size)
@@ -105,26 +110,8 @@ long run_time(const PROC *p)
 
 int level_of(int nice)
 {
-    int i;
-    for (i = 0; i < LEVELS; i++)
-    {
-        if (level[i].nice == nice)
-        {
-            return i;
-        }
-    }
-    return -1;
+    return nice <= -20 ? 0 : nice < 0 ? 1 : nice < 20 ? 2 : 3;
 }
-
-/* what SpriNT's spr_list(1, ...) gives for each process and each thread */
-typedef struct
-{
-    short pid, tgid, parent;                    /* tgid: the process that a thread belongs to */
-    char state, cpu;
-    unsigned long user, sys, mem;
-    char name[16];
-    short nice, reserved[3];
-} LISTED;
 
 /* Prenice() returns the priority, which is not below -20: errors are */
 static int add_nice(int pid, int by)
@@ -140,6 +127,17 @@ static int listed(LISTED **to)
     LISTED *v = *to = malloc(MOST * sizeof(LISTED));
     long n = v ? gemdos_call(0x1fe, "wlw", 1, (long)v, MOST) : -1;
     return n < 0 ? -1 : n > MOST ? MOST : (int)n;
+}
+
+/* is this SpriNT? */
+int has_classes(void)
+{
+    static int known = -1;
+    if (known < 0)
+    {
+        known = gemdos_call(0x1fe, "wlw", 1, 0L, 0) >= 0;
+    }
+    return known;
 }
 
 /* Prenice() is for one thread, so each of a process gets it */
@@ -162,6 +160,23 @@ int set_nice(const PROC *p, int nice)
 
 /* ---- the processors ---- how many ticks have gone by since the last time */
 
+static void note_cpu(CPU *c, unsigned long user, unsigned long sys, unsigned long all)
+{
+    c->now_user = user * 1000 / all;
+    c->now_sys = sys * 1000 / all;
+    if (!c->past_user)
+    {
+        c->past_user = calloc(2 * PAST, sizeof(short));
+        if (!c->past_user)
+        {
+            return;
+        }
+        c->past_sys = c->past_user + PAST;
+    }
+    c->past_user[at] = c->now_user;
+    c->past_sys[at] = c->now_sys;
+}
+
 static long read_cpus(void)
 {
     static char b[1000];
@@ -175,6 +190,7 @@ static long read_cpus(void)
         return 0;
     }
     no_kernel = 0;
+    is_sprint = 1;
     for (i = 0; i < MOST_CPU && !strncmp(s, "cpu", 3); i++)
     {
         CPU *c = &cpus[i];
@@ -197,23 +213,15 @@ static long read_cpus(void)
             sum = 1;
             du = dy = 0;
         }
-        c->now_user = du * 1000 / sum;
-        c->now_sys = dy * 1000 / sum;
         user += du;
         sys += dy;
         all += sum;
         ticks = !i ? sum : ticks;
+        note_cpu(c, du, dy, sum);
         if (!c->past_user)
         {
-            c->past_user = calloc(2 * PAST, sizeof(short));
-            if (!c->past_user)
-            {
-                break;
-            }
-            c->past_sys = c->past_user + PAST;
+            break;
         }
-        c->past_user[at] = c->now_user;
-        c->past_sys[at] = c->now_sys;
     }
     ncpus = i > 0 ? i : 1;
     all_user = all ? user * 1000 / all : 0;
@@ -351,14 +359,78 @@ static void add_threads(void)
     }
 }
 
-static void read_procs(long ticks)
+static void none_seen(void)
 {
-    LISTED *all;
-    int i, k, n = listed(&all);
+    int i;
     for (i = 0; i < nprocs; i++)
     {
         procs[i].seen = 0;
     }
+}
+
+static void drop_unseen(void)
+{
+    int i, k;
+    for (i = k = 0; i < nprocs; i++)
+    {
+        if (procs[i].seen)
+        {
+            if (i != k)
+            {
+                procs[k] = procs[i];
+            }
+            k++;
+        }
+    }
+    nprocs = k;
+}
+
+/* MiNT, MagiC: the processor's share is what all of them have used together */
+static int read_others(void)
+{
+    const LISTED *v;
+    long ticks, idle;
+    unsigned long user = 0, sys = 0;
+    int i, n = others_listed(&v, &ticks, &idle);
+    if (n < 0)
+    {
+        return 0;
+    }
+    ticks = ticks > 0 ? ticks : 1;
+    none_seen();
+    for (i = 0; i < n; i++)
+    {
+        const PROC *p = proc_of(v[i].pid);
+        if (p && v[i].pid && !strcmp(p->name, v[i].name) && v[i].user >= p->user && v[i].sys >= p->sys)
+        {
+            user += v[i].user - p->user;
+            sys += v[i].sys - p->sys;
+        }
+        one_listed(&v[i], ticks);
+    }
+    drop_unseen();
+    if (idle >= 0)                              /* the kernel's part is what is neither theirs nor idle */
+    {
+        sys = ticks - idle > (long)user ? ticks - idle - user : 0;
+    }
+    if (!samples || user + sys > ticks)
+    {
+        user = !samples ? 0 : user > ticks ? ticks : user;
+        sys = !samples ? 0 : ticks - user;
+    }
+    ncpus = 1;
+    note_cpu(&cpus[0], user, sys, ticks);
+    all_user = cpus[0].now_user;
+    all_sys = cpus[0].now_sys;
+    others_memory(&mem_all, &mem_free);
+    return 1;
+}
+
+static void read_procs(long ticks)
+{
+    LISTED *all;
+    int i, n = listed(&all);
+    none_seen();
     if (n >= 0)
     {
         for (i = 0; i < n; i++)
@@ -381,18 +453,7 @@ static void read_procs(long ticks)
         free(v);
     }
     free(all);
-    for (i = k = 0; i < nprocs; i++)
-    {
-        if (procs[i].seen)
-        {
-            if (i != k)
-            {
-                procs[k] = procs[i];
-            }
-            k++;
-        }
-    }
-    nprocs = k;
+    drop_unseen();
 }
 
 /* ---- all of it ---- */
@@ -412,11 +473,18 @@ void sample(void)
 {
     char b[300];
     long ticks = read_cpus();
-    if (no_kernel)
+    if (!no_kernel)
+    {
+        read_procs(ticks);
+    }
+    else if (!is_sprint && read_others())
+    {
+        no_kernel = 0;
+    }
+    else
     {
         return;
     }
-    read_procs(ticks);
     if (text_of("U:\\KERN\\MEMINFO", b, sizeof b))
     {
         mem_all = after(b, "MemTotal:");
