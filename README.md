@@ -157,6 +157,8 @@ lists all the build options.
 
 ## Licence
 
+The code was written with an AI model, Anthropic's Claude, directed and tested by Francis C Bullen.
+
 MIT. See [LICENSE](LICENSE).
 
 The built programs in `bin/` also contain libcmini (LGPL 2.1), gemlib
