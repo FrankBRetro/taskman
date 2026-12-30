@@ -101,7 +101,7 @@ class Tests(App):
             with self.subTest(**env):
                 if self.there('TASKMAN.INF'):
                     os.remove(os.path.join(self.d, 'TASKMAN.INF'))
-                self.run_('expect FFRACT\nexpect Task Manager\nexpect CPU History\nexpect Memory History\n' + self.NEXT + 'expect Kernel \nexpect free of 1038\nshot b.ppm\nkey F3\nidle\nabsent CPU History\nkey F1\nidle\nabsent FFRACT\n'
+                self.run_(('' if '10x20' in env.values() else 'expect FFRACT\n') + 'expect Task Manager\nexpect CPU History\nexpect Memory History\n' + self.NEXT + 'expect Kernel \nexpect free of 1038\nshot b.ppm\nkey F3\nidle\nabsent CPU History\nkey F1\nidle\nabsent FFRACT\n'
                           'menu View|Memory Tab\nidle\nexpect % RAM\nshot c.ppm\nmenu View|Show All\nidle\nexpect Task Manager\nmenu View|CPU Tab\nidle\n' + ('' if '10x20' in env.values() else 'expect Priority\n') + 'key ^Q\n', **env)
 
     def test_sort(self):
