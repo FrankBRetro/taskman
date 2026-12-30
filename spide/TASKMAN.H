@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { MOST_CPU = 16, PAST = 600 };             /* processors; samples that the graphs remember */
+enum { MOST_CPU = 32, PAST = 600 };             /* processors; samples that the graphs remember */
 
 typedef struct
 {

@@ -179,7 +179,7 @@ static void note_cpu(CPU *c, unsigned long user, unsigned long sys, unsigned lon
 
 static long read_cpus(void)
 {
-    static char b[1000];
+    static char b[1600];
     char *s = b;
     int i;
     long ticks = 0;
