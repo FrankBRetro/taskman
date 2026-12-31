@@ -128,24 +128,46 @@ void on_mem_draw(FORM *f, CONTROL *c)
     graph(4, 2 + text, r.w - 10, r.h - text - 8, past_mem, NULL, DARK_GREEN, 0);
 }
 
-/* a column of lamps: red for the kernel, blue for programs, and the figure below it */
-static void meter(CONTROL *c, int low, int all, int color)
+/* one column of n lamps, the lowest one at y */
+static void lamps(int x, int y, int w, int n, int low, int all, int color)
+{
+    int i, red = ((long)low * n + 500) / 1000, lit = ((long)all * n + 500) / 1000;
+    for (i = 0; i < n; i++)
+    {
+        draw_color(i < red ? RED : i < lit ? color : LIGHT_GREY);
+        draw_box(x, y - i * 4, w, 3);
+    }
+}
+
+/* columns of lamps: red for the kernel, blue for programs, and the figure for all below them.  each: one for each processor */
+static void meter(CONTROL *c, int low, int all, int color, int each)
 {
     GRECT r;
     char b[16], t[12];
-    int text, high, wide, left, n, i, red, lit;
+    int text, high, wide, left, n, i, step;
     ctl_rect(c, &r);
     text = r.h >= 3 * draw_text_height() + 12 ? draw_text_height() + 6 : 0;
     high = r.h - text - 8;
     wide = r.w - 12 > 6 * draw_text_width("0") ? 6 * draw_text_width("0") : r.w - 12;
     left = (r.w - wide) / 2;
     n = high / 4;
-    red = (low * n + 500) / 1000;
-    lit = (all * n + 500) / 1000;
-    for (i = 0; i < n; i++)
+    step = each && ncpus > 1 ? (r.w - 6) / ncpus : 0;
+    if (step > 6 * draw_text_width("0"))
     {
-        draw_color(i < red ? RED : i < lit ? color : LIGHT_GREY);
-        draw_box(left, 4 + high - i * 4 - 3, wide, 3);
+        step = 6 * draw_text_width("0");
+    }
+    if (step >= 3)
+    {
+        left = (r.w - step * ncpus + (step > 5 ? 2 : 1)) / 2;
+        for (i = 0; i < ncpus; i++)
+        {
+            CPU *p = &cpus[i];
+            lamps(left + i * step, 4 + high - 3, step - (step > 5 ? 2 : 1), n, p->now_sys, p->now_user + p->now_sys, color);
+        }
+    }
+    else
+    {
+        lamps(left, 4 + high - 3, wide, n, low, all, color);
     }
     if (text)
     {
@@ -158,11 +180,11 @@ static void meter(CONTROL *c, int low, int all, int color)
 void on_cpum_draw(FORM *f, CONTROL *c)
 {
     (void)f;
-    meter(c, all_sys, all_user + all_sys, BLUE);
+    meter(c, all_sys, all_user + all_sys, BLUE, 1);
 }
 
 void on_memm_draw(FORM *f, CONTROL *c)
 {
     (void)f;
-    meter(c, 0, past_mem[(at + PAST - 1) % PAST], DARK_GREEN);
+    meter(c, 0, past_mem[(at + PAST - 1) % PAST], DARK_GREEN, 0);
 }

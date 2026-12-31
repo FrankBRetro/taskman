@@ -1809,12 +1809,24 @@ static void draw_tasks(const GRECT *work, const GRECT *clip)
 /* CPU meter window                                                    */
 /* ------------------------------------------------------------------ */
 
-static void draw_meter(const GRECT *w, int red_pm, int total_pm, const char *label)
+static void lamps(short x1, short x2, short yb, int nseg, int red_pm, int total_pm)
+{
+    int k, lit_sys = (int)(((long)red_pm * nseg + 500) / 1000), lit_tot = (int)(((long)total_pm * nseg + 500) / 1000);
+
+    for (k = 0; k < nseg; k++) {
+        short y2 = yb - k * 4;
+        box(k < lit_sys ? C_SYS : k < lit_tot ? C_METON : C_METOFF, x1, y2 - 2, x2, y2);
+    }
+}
+
+/* each: a column for each processor, if there is room */
+static void draw_meter(const GRECT *w, int red_pm, int total_pm, const char *label, int each)
 {
     short labh = w->g_h >= 3 * hchar + 12 ? hchar + 6 : 0;
     short mx1 = w->g_x + 6, mx2 = w->g_x + w->g_w - 7;
     short my1 = w->g_y + 6, my2 = w->g_y + w->g_h - labh - 1;
-    int nseg, k, lit_sys, lit_tot;
+    short step = each && ncpu > 1 && h_cpu ? (w->g_w - 6) / ncpu : 0;
+    int nseg, k;
     char s[16];
 
     rbox(C_BLACK, w);
@@ -1826,14 +1838,16 @@ static void draw_meter(const GRECT *w, int red_pm, int total_pm, const char *lab
     }
 
     nseg = (my2 - my1 + 1) / 4;
-    lit_sys = (red_pm * nseg + 500) / 1000;
-    lit_tot = (total_pm * nseg + 500) / 1000;
+    if (step > 6 * wchar) step = 6 * wchar;
+    if (step >= 3) {
+        short gap = step > 5 ? 2 : 1, x = w->g_x + (w->g_w - step * ncpu + gap) / 2;
 
-    for (k = 0; k < nseg; k++) {
-        short y2 = my2 - k * 4, y1 = y2 - 2;
-        int c = k < lit_sys ? C_SYS : k < lit_tot ? C_METON : C_METOFF;
-        box(c, mx1, y1, mx2, y2);
-    }
+        for (k = 0; k < ncpu; k++, x += step) {
+            const short *q = h_cpu + ((long)k * CPAST + (cp_head + CPAST - 1) % CPAST) * 2;
+            lamps(x, x + step - gap - 1, my2, nseg, q[1], q[0] + q[1]);
+        }
+    } else
+        lamps(mx1, mx2, my2, nseg, red_pm, total_pm);
 
     if (labh) {
         if (label)
@@ -1850,14 +1864,14 @@ static void draw_meter(const GRECT *w, int red_pm, int total_pm, const char *lab
 static void draw_cpu(const GRECT *w)
 {
     if (cpu_avail)
-        draw_meter(w, cpu_sys, cpu_sys + cpu_usr, NULL);
+        draw_meter(w, cpu_sys, cpu_sys + cpu_usr, NULL, 1);
     else
-        draw_meter(w, 0, 0, "n/a");
+        draw_meter(w, 0, 0, "n/a", 0);
 }
 
 static void draw_mem(const GRECT *w)
 {
-    draw_meter(w, 0, mem_used_pm, NULL);
+    draw_meter(w, 0, mem_used_pm, NULL, 0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -2053,12 +2067,12 @@ static void draw_icon(int i, const GRECT *work)
     switch (i) {
     case W_CPU:
         if (cpu_avail)
-            draw_meter(work, cpu_sys, cpu_sys + cpu_usr, NULL);
+            draw_meter(work, cpu_sys, cpu_sys + cpu_usr, NULL, 1);
         else
-            draw_meter(work, 0, 0, NULL);
+            draw_meter(work, 0, 0, NULL, 0);
         break;
     case W_MEM:
-        draw_meter(work, 0, mem_used_pm, NULL);
+        draw_meter(work, 0, mem_used_pm, NULL, 0);
         break;
     case W_HIST:
     case W_MHIST:
@@ -2232,7 +2246,7 @@ static void clamp_border(int i, GRECT *b)
 static void default_rect(int i, GRECT *b)
 {
     short dx = desk.g_x, dy = desk.g_y, dw = desk.g_w, dh = desk.g_h;
-    short lw = dw * 2 / 3;
+    short lw = dw * 2 / 3, cw;
 
     switch (i) {
     case W_TASKS:
@@ -2252,7 +2266,11 @@ static void default_rect(int i, GRECT *b)
     case W_CPU:                     /* meters: CPU at the right, Memory left of it */
     case W_MEM:
         b->g_w = 12 * wchar; b->g_h = (dh / 2 - 8) / 2;
-        b->g_x = dx + dw - b->g_w - 2 - (i == W_MEM ? b->g_w + 4 : 0);
+        cw = ncpu > 1 ? ncpu * 10 + 20 : 0;     /* a column for each processor */
+        if (cw > dw - lw - b->g_w - 6) cw = dw - lw - b->g_w - 6;
+        if (cw < b->g_w) cw = b->g_w;
+        b->g_x = dx + dw - cw - 2 - (i == W_MEM ? b->g_w + 4 : 0);
+        if (i == W_CPU) b->g_w = cw;
         b->g_y = dy + dh / 2 + 4;
         break;
     }

@@ -380,7 +380,7 @@ static void show_all(void)
 static void place_windows(void)
 {
     GRECT d;
-    int left, wide, k;
+    int left, wide, k, meter;
     wind_rect(0, WF_WORKXYWH, &d);
     left = d.w * 2 / 3;
     wide = d.w - left - 2;
@@ -390,8 +390,10 @@ static void place_windows(void)
         form_place(&frm_cpuh, d.x + left, d.y + 2, wide, d.h / 4);
         form_place(&frm_memh, d.x + left, d.y + d.h / 4 + 6, wide, d.h / 4);
         k = 12 * app_cw;
-        form_place(&frm_cpum, d.x + d.w - k - 2, d.y + d.h / 2 + 10, k, d.h / 4 - 8);
-        form_place(&frm_memm, d.x + d.w - 2 * k - 6, d.y + d.h / 2 + 10, k, d.h / 4 - 8);
+        meter = ncpus * 10 + 20;                /* a column for each processor */
+        meter = meter < k ? k : meter > wide - k - 4 ? wide - k - 4 : meter;
+        form_place(&frm_cpum, d.x + d.w - meter - 2, d.y + d.h / 2 + 10, meter, d.h / 4 - 8);
+        form_place(&frm_memm, d.x + d.w - meter - k - 6, d.y + d.h / 2 + 10, k, d.h / 4 - 8);
         return;
     }
     k = d.h * 11 / 16;
@@ -887,8 +889,8 @@ void app_start(void)
 {
     port_open();
     set_solid((int)setting_number("solid", 0));
+    sample();                                   /* how many processors there are */
     place_windows();
-    sample();
     all_windows();                              /* the list comes last, in front */
     on_page(NULL, NULL);
     set_system(!setting_number("system", 1));
