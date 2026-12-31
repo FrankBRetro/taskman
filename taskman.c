@@ -318,6 +318,12 @@ static int hidden(const char *name)
 
 static short cpu_usr, cpu_sys;  /* permille                           */
 static short h_usr[HIST], h_sys[HIST];
+/* SpriNT with several processors: a graph for each, from U:\KERN\CPUS */
+#define MOSTCPU     32
+#define CPAST       128
+static short  ncpu = 1;                 /* 1: as everywhere else */
+static short *h_cpu;                    /* CPAST pairs for each: programs, kernel */
+static int    cp_head, cp_count;
 static short h_mused[HIST], h_mfree[HIST];  /* permille of physical RAM */
 static short mem_used_pm;
 static int   h_head, h_count;
@@ -1034,6 +1040,49 @@ static int bp_alive(unsigned long bp)
 
 static void watch_tick(void);         /* STREX, below */
 
+/* what each processor of SpriNT has done since the last time */
+static void sample_cpus(void)
+{
+    static unsigned long was[MOSTCPU][3];
+    static char b[1600];
+    static int looked;                  /* -1: there is no such file, or one processor */
+    long n;
+    int f, i, k;
+    char *p = b;
+
+    if (looked < 0) return;
+    f = (int)Fopen("u:\\kern\\cpus", 0);
+    n = f >= 0 ? Fread(f, sizeof b - 1, b) : -1;
+    if (f >= 0) Fclose(f);
+    if (n <= 0) { looked = -1; return; }
+    b[n] = 0;
+    for (i = 0; i < MOSTCPU && !strncmp(p, "cpu", 3); i++) {
+        unsigned long v[3], all = 0;
+
+        while (*p && *p != ' ' && *p != '\n') p++;
+        for (k = 0; k < 3; k++) {
+            unsigned long now = strtoul(p, &p, 10);
+            v[k] = now - was[i][k];
+            was[i][k] = now;
+            all += v[k];
+        }
+        while (*p && *p++ != '\n') ;
+        if (h_cpu && i < ncpu) {
+            short *q = h_cpu + ((long)i * CPAST + cp_head) * 2;
+            q[0] = all ? (short)(v[0] * 1000UL / all) : 0;
+            q[1] = all ? (short)(v[1] * 1000UL / all) : 0;
+        }
+    }
+    if (!looked) {
+        looked = 1;
+        if (i < 2 || !(h_cpu = (short *)calloc((long)i * CPAST * 2, sizeof(short)))) { looked = -1; return; }
+        ncpu = i;
+        return;                         /* the first time there is nothing to compare with */
+    }
+    cp_head = (cp_head + 1) % CPAST;
+    if (cp_count < CPAST) cp_count++;
+}
+
 static void sample(void)
 {
     long now = now_ms(), dt = now - last_sample_ms;
@@ -1180,6 +1229,7 @@ static void sample(void)
         ms_tidy(bp_alive);
     }
 
+    sample_cpus();
     h_usr[h_head] = cpu_usr;
     h_sys[h_head] = cpu_sys;
     h_head = (h_head + 1) % HIST;
@@ -1856,10 +1906,59 @@ static void draw_hist_label(int win, const GRECT *lab)
     fmt_pm(cpu_sys, a);
     sprintf(s, "Kernel %s", a);
     txt(C_SYS, x, lab->g_y + 3, s, 0);
+    if (ncpu > 1) {
+        x += ((short)strlen(s) + 3) * wchar;
+        sprintf(s, "%d CPUs", ncpu);
+        if (x + 8 * wchar < lab->g_x + lab->g_w)
+            txt(C_DIM, x, lab->g_y + 3, s, 0);
+    }
     if (hide_aes) {
         x += ((short)strlen(s) + 3) * wchar;
         if (x + 9 * wchar < lab->g_x + lab->g_w)
             txt(C_DIM, x, lab->g_y + 3, "(no AES)", 0);
+    }
+}
+
+/* how many of them beside each other: what makes the cells about twice as wide as high */
+static short cpu_columns(const GRECT *g)
+{
+    short c, best = 1;
+    long good = 0;
+
+    for (c = 1; c <= ncpu; c++) {
+        long w = g->g_w / c, h = g->g_h / ((ncpu + c - 1) / c) * 2L, v = w < h ? w : h;
+        if (v > good) { good = v; best = c; }
+    }
+    return best;
+}
+
+/* a graph for each processor.  Each column in one go, from above, so that nothing blinks */
+static void draw_cpus(const GRECT *g)
+{
+    short c = cpu_columns(g), w = g->g_w / c, h = g->g_h / ((ncpu + c - 1) / c), i, j;
+
+    for (i = 0; i < ncpu; i++) {
+        const short *p = h_cpu + (long)i * CPAST * 2;
+        short x1 = g->g_x + i % c * w + 1, y1 = g->g_y + i / c * h + 1, x2 = x1 + w - 4, y2 = y1 + h - 4;
+        short n = (x2 - x1 - 1) / 2, x;
+
+        if (x2 - x1 < 4 || y2 - y1 < 4) continue;
+        line(C_DIM, x1, y1, x2, y1);
+        line(C_DIM, x1, y2, x2, y2);
+        line(C_DIM, x1, y1, x1, y2);
+        line(C_DIM, x2, y1, x2, y2);
+        y1++; y2--;
+        for (j = 0; j < n; j++) {
+            const short *q = p + ((cp_head - 1 - j + 2 * CPAST) % CPAST) * 2;
+            int on = j < cp_count && j < CPAST, full = y2 - y1 + 1;
+            short hs = on ? (short)((long)q[1] * full / 1000) : 0;
+            short ht = on ? (short)((long)(q[0] + q[1]) * full / 1000) : 0;
+
+            x = x2 - 2 - j * 2;
+            box(C_BLACK, x, y1, x + 1, y2 - ht);
+            if (ht > hs) box(C_USR, x, y2 - ht + 1, x + 1, y2 - hs);
+            if (hs > 0) box(C_SYS, x, y2 - hs + 1, x + 1, y2);
+        }
     }
 }
 
@@ -1906,6 +2005,8 @@ static void draw_hist_range(int win, const GRECT *g, short xa, short xb)
             line(C_BLACK, xa, y, xb, y);
 }
 
+static int cpus_only;                   /* the frames and the background are there already */
+
 static void draw_hist(int win, const GRECT *w, const GRECT *clip)
 {
     GRECT lab, g, r;
@@ -1914,7 +2015,14 @@ static void draw_hist(int win, const GRECT *w, const GRECT *clip)
     r = lab;
     if (rect_intersect(clip, &r)) draw_hist_label(win, &lab);
     r = g;
-    if (rect_intersect(clip, &r)) draw_hist_range(win, &g, r.g_x, r.g_x + r.g_w - 1);
+    if (rect_intersect(clip, &r)) {
+        if (win == W_HIST && ncpu > 1) {
+            if (gdirty[win] || !cpus_only) rbox(C_BLACK, &g);
+            draw_cpus(&g);
+            if (cpus_only) return;
+        } else
+            draw_hist_range(win, &g, r.g_x, r.g_x + r.g_w - 1);
+    }
     /* strip under the graph */
     box(C_BLACK, w->g_x, g.g_y + g.g_h, w->g_x + w->g_w - 1, w->g_y + w->g_h - 1);
 }
@@ -1958,7 +2066,9 @@ static void draw_icon(int i, const GRECT *work)
         g.g_x += 2; g.g_w -= 4;
         g.g_y += 2; g.g_h -= 4;
         rbox(C_BLACK, work);
-        if (g.g_w > GCOLW && g.g_h > 2)
+        if (i == W_HIST && ncpu > 1)
+            draw_cpus(&g);
+        else if (g.g_w > GCOLW && g.g_h > 2)
             draw_hist_range(i, &g, g.g_x, g.g_x + g.g_w - 1);
         break;
     }
@@ -2032,6 +2142,12 @@ static void graph_update(int win)
     if (gdirty[win]) {
         redraw(win, &work);
         gdirty[win] = 0;
+        return;
+    }
+    if (win == W_HIST && ncpu > 1) {
+        cpus_only = 1;
+        redraw(win, &g);
+        cpus_only = 0;
         return;
     }
 

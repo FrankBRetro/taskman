@@ -96,12 +96,12 @@ class Tests(App):
         self.run_('expect 8 programs, 11 threads\nabsent runs, 3\nmenu View|Threads\nidle\nexpect runs, 3\nmenu View|Memory Tab\nidle\nabsent runs, 3\nkey ^Q\n')
         self.run_('expect FFRACT\nrexx 0 THREADS FFRACT\nresult 9 FFRACT R 2 0.0 5\nresult 32 FFRACT R 3 0.0 20\nrexx 0 THREADS 15\nresult 41 Sound S 0 0.0 -20\nrexx 10 THREADS NOBODY\nrexx 0 QUIT\n', EMU_REXX=1)
 
-    def test_windows(self):                     # five windows, as the other TaskMan has them; one that is closed comes back from the menu. On every kind of screen
+    def test_windows(self):                     # five windows, one with a graph for each of the 8 processors, as the other TaskMan has them; one that is closed comes back from the menu. On every kind of screen
         for env in self.MODES + ({'EMU_COLOURS': 256},):
             with self.subTest(**env):
                 if self.there('TASKMAN.INF'):
                     os.remove(os.path.join(self.d, 'TASKMAN.INF'))
-                self.run_(('' if '10x20' in env.values() else 'expect FFRACT\n') + 'expect Task Manager\nexpect CPU History\nexpect Memory History\n' + self.NEXT + 'expect Kernel \nexpect free of 1038\nshot b.ppm\nkey F3\nidle\nabsent CPU History\nkey F1\nidle\nabsent FFRACT\n'
+                self.run_(('' if '10x20' in env.values() else 'expect FFRACT\n') + 'expect Task Manager\nexpect CPU History\nexpect Memory History\n' + self.NEXT + 'expect free of 1038\nshot b.ppm\nkey F3\nidle\nabsent CPU History\nkey F1\nidle\nabsent FFRACT\n'
                           'menu View|Memory Tab\nidle\nexpect % RAM\nshot c.ppm\nmenu View|Show All\nidle\nexpect Task Manager\nmenu View|CPU Tab\nidle\n' + ('' if '10x20' in env.values() else 'expect Priority\n') + 'key ^Q\n', **env)
 
     def test_sort(self):

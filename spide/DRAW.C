@@ -46,20 +46,37 @@ static void graph(int x, int y, int w, int h, const short *low, const short *hig
     draw_frame(x, y, w, h);
 }
 
-/* each processor has its graph if there is room; otherwise there is one for all together */
+/* how many graphs beside each other: what makes each about twice as wide as high */
+static int best_columns(int wide, int high)
+{
+    int c, best = 1, good = 0;
+    for (c = 1; c <= ncpus; c++)
+    {
+        int w = wide / c, h = high / ((ncpus + c - 1) / c) * 2, v = w < h ? w : h;
+        if (v > good)
+        {
+            good = v;
+            best = c;
+        }
+    }
+    return best;
+}
+
+/* each processor has its graph if there is room at all; otherwise there is one for all together */
 void on_cpu_draw(FORM *f, CONTROL *c)
 {
     static short user[PAST], sys[PAST];
     GRECT r;
-    int i, k, columns, rows, w, h, text = draw_text_height() + 2;
+    int i, k, columns, rows, w, h, names, text = draw_text_height() + 2;
     char b[60], t[12], u[12];
     (void)f;
     ctl_rect(c, &r);
-    columns = ncpus < 2 ? 1 : ncpus > 8 && r.w > 700 ? 4 : 2;
+    columns = ncpus < 2 ? 1 : ncpus <= 4 ? 2 : best_columns(r.w - 4, r.h - 4);
     rows = (ncpus + columns - 1) / columns;
     w = (r.w - 4) / columns;
     h = (r.h - 4) / rows;
-    if (ncpus > 1 && (h < text + 24 || w < 12 * draw_text_width("0")))
+    names = ncpus <= 4 ? h >= text + 24 && w >= 12 * draw_text_width("0") : h >= text + 18 && w >= 9 * draw_text_width("0");      /* with many only the graphs */
+    if (ncpus > 1 && (h < 12 || w < 16 || (!names && ncpus <= 4)))        /* a few: rather one with its numbers */
     {
         for (k = 0; k < PAST; k++)
         {
@@ -83,6 +100,11 @@ void on_cpu_draw(FORM *f, CONTROL *c)
         CPU *p = &cpus[i];
         if (!p->past_user)
         {
+            continue;
+        }
+        if (!names)
+        {
+            graph(x, y, w - 3, h - 3, p->past_sys, p->past_user, RED, BLUE);
             continue;
         }
         sprintf(b, "%d: %s %%", i + 1, permille(p->now_user + p->now_sys, t));
