@@ -398,6 +398,17 @@ static FORM *const window[WINDOWS] = { &frm_main, &frm_cpum, &frm_cpuh, &frm_mem
 static MENUITEM *const window_entry[WINDOWS] = { &menu_m_w0, &menu_m_w1, &menu_m_w2, &menu_m_w3, &menu_m_w4 };
 static const char *const window_title[WINDOWS] = { "Task Manager", "CPU", "CPU History", "Memory", "Memory History" };
 
+/* the last page is grey like the window, and not white paper: the form's box for it stays empty */
+static void no_paper(void)
+{
+    FORM *f = &frm_main;
+    if (f->tree && main_perf.ob > 0)
+    {
+        f->tree[main_perf.ob].ob_type = G_IBOX; /* a hollow G_BOX is white, too */
+        f->tree[main_perf.ob].ob_spec = 0x1100;
+    }
+}
+
 static void show_all(void)
 {
     char b[40], t[12];
@@ -431,6 +442,7 @@ static void show_all(void)
             {
                 if (graphs_seen())
                 {
+                    no_paper();
                     ctl_redraw(&main_perf);
                 }
                 else

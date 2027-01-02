@@ -10,15 +10,18 @@ enum { STEP = 2, GAP = 6 };
 /* a frame with its title in the upper line; what is inside comes back in the last four */
 static void group(const char *title, int x, int y, int w, int h, int *ix, int *iy, int *iw, int *ih)
 {
-    int top = y + th / 2, t = draw_text_width(title);
-    draw_color(DARK_GREY);
-    draw_line(x, top, x, y + h - 1);
-    draw_line(x, y + h - 1, x + w - 1, y + h - 1);
-    draw_line(x + w - 1, y + h - 1, x + w - 1, top);
-    draw_line(x, top, x + 5, top);
-    if (t + 16 < w)
+    int top = y + th / 2, t = draw_text_width(title), i;
+    for (i = draw_colours() > 4 ? 1 : 0; i >= 0; i--)           /* a line that is cut into the grey: light below the dark one */
     {
-        draw_line(x + t + 11, top, x + w - 1, top);
+        draw_color(i ? WHITE : draw_colours() > 4 ? DARK_GREY : BLACK);
+        draw_line(x + i, top + i, x + i, y + h - 2 + i);
+        draw_line(x + i, y + h - 2 + i, x + w - 2 + i, y + h - 2 + i);
+        draw_line(x + w - 2 + i, y + h - 2 + i, x + w - 2 + i, top + i);
+        draw_line(x + i, top + i, x + 5, top + i);
+        if (t + 16 < w)
+        {
+            draw_line(x + t + 11, top + i, x + w - 2 + i, top + i);
+        }
     }
     draw_color(BLACK);
     draw_text(x + 8, y, title);
