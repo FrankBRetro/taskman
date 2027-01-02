@@ -16,7 +16,10 @@ typedef struct
     unsigned long user, sys, before;            /* ticks of 5 ms; before: both, the last time */
     long mem;                                   /* bytes */
     short seen, is_new;
-    long shown[7];                              /* what the list has shown: only what is different is made into text again */
+    char kind[8], waits[20];                    /* the processor that it is made for; what it waits for */
+    unsigned long rd, wr, in, out;              /* KB read and written, from and to the network */
+    short files;
+    long shown[10];                              /* what the list has shown: only what is different is made into text again */
 } PROC;
 
 typedef struct
@@ -69,6 +72,7 @@ int is_magic(void);
 int no_times(void);                             /* MagiC without MCPU.PRG */
 
 /* MAIN.C */
+extern int want_io;                             /* the page about files and the network is seen: KERNEL.C reads those figures, too */
 extern int hide_system, interval;               /* thousandths of a second */
 void take(void);                                /* a sample, and all is shown again */
 void set_interval(int ms);

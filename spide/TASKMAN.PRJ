@@ -43,6 +43,7 @@ menu "View"
  line
  item "CPU Tab" click=m_tab0
  item "Memory Tab" click=m_tab1
+ item "Files and Network Tab" click=m_tab2
 menu "Sort"
  item "By Name" click=m_byname
  item "By Memory" click=m_bymem

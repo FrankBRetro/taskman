@@ -8,6 +8,9 @@ project. It also runs under SpriNT on an Atari, MultiTOS, FreeMiNT and MagiC. It
 It works as the other TaskMan does, with the same five windows:
 
 - **Task Manager**: the programs, with *CPU* and *Memory*. A click on a column's head sorts by it. *Find* shows only the names with that text in them.
+- The page *Files and Network* tells what each program has read and written since it was started, what came from the network and went to it, how many files it has open and what it waits for.
+  *Kind*, on the page *CPU*, is the processor that the program is made for: 68030, or ARM64 for one in the Mac's own code. The memory of those, which is the Mac's, is in their figure too.
+  These figures come from SpriNTtoMac (`U:\KERN\<number>\IO`); other systems have a dash there.
 - **CPU** and **CPU History**: how busy the processors are, now and before. Red is the kernel, blue are the programs. With room enough there is a graph for each of the Mac's processors
   that SpriNT uses.
 - **Memory** and **Memory History**: how much is in use.

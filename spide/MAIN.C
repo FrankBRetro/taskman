@@ -5,24 +5,30 @@
 #include <tablelow.h>
 #include <formlow.h>
 
-int hide_system, interval = 1000;
+int hide_system, interval = 1000, want_io;
 static int threads = 1;                         /* they are in the list, below their process */
 
 static int hold;
 static int picked(short *pid, int most);
 enum { WINDOWS = 5 };
-enum { NAME_, PID_, PARENT_, STATE_, CPU_, TIME_, MEM_, NICE_, PART_ };
+enum { NAME_, PID_, PARENT_, STATE_, CPU_, TIME_, MEM_, NICE_, PART_, KIND_, READ_, WRITTEN_, IN_, OUT_, FILES_, WAITS_ };
 
-/* the two pages of the Task Manager */
+/* the pages of the Task Manager */
 static struct
 {
     CONTROL *table;
     short column[8], n, first;                  /* what is in its columns; by which it is sorted at first */
-} page[2] = { { &main_list, { NAME_, PID_, PARENT_, STATE_, CPU_, TIME_, MEM_, NICE_ }, 8, 4 }, { &main_memlist, { NAME_, PID_, MEM_, PART_, STATE_, PARENT_ }, 6, 2 } };
+} page[3] =
+{
+    { &main_list, { NAME_, PID_, STATE_, CPU_, TIME_, MEM_, NICE_, KIND_ }, 8, 3 },
+    { &main_memlist, { NAME_, PID_, MEM_, PART_, STATE_, PARENT_ }, 6, 2 },
+    { &main_iolist, { NAME_, PID_, READ_, WRITTEN_, IN_, OUT_, FILES_, WAITS_ }, 8, 2 }
+};
 
 static int shown(void)                          /* which of them */
 {
-    return ctl_value(&main_page) == 1;
+    int k = ctl_value(&main_page);
+    return k < 0 || k > 2 ? 0 : k;
 }
 
 
@@ -136,6 +142,27 @@ static void cell(const PROC *p, int column, char *b)
         case PART_:
             permille(mem_all > 1000 ? (int)(p->mem / 1024 / (mem_all / 1000)) : 0, b);
             break;
+        case KIND_:
+            strcpy(b, p->owner ? "" : p->kind);
+            break;
+        case READ_:
+            sprintf(b, "%lu", p->rd);
+            break;
+        case WRITTEN_:
+            sprintf(b, "%lu", p->wr);
+            break;
+        case IN_:
+            sprintf(b, "%lu", p->in);
+            break;
+        case OUT_:
+            sprintf(b, "%lu", p->out);
+            break;
+        case FILES_:
+            sprintf(b, "%d", p->files);
+            break;
+        case WAITS_:
+            strcpy(b, strcmp(p->waits, "no") ? p->waits : "- (runs)");
+            break;
         default:
             if (is_magic())
             {
@@ -190,6 +217,27 @@ static int order(const ROW *a, const ROW *b, int column, int down)
         case PART_:
             v = p->mem - q->mem;
             break;
+        case KIND_:
+            v = strcmp(p->kind, q->kind);
+            break;
+        case READ_:
+            v = p->rd - q->rd;
+            break;
+        case WRITTEN_:
+            v = p->wr - q->wr;
+            break;
+        case IN_:
+            v = p->in - q->in;
+            break;
+        case OUT_:
+            v = p->out - q->out;
+            break;
+        case FILES_:
+            v = p->files - q->files;
+            break;
+        case WAITS_:
+            v = strcmp(p->waits, q->waits);
+            break;
         default:
             v = q->nice - p->nice;              /* the more urgent one is the greater one */
     }
@@ -200,7 +248,8 @@ static int order(const ROW *a, const ROW *b, int column, int down)
 /* is there anything new to show? Text from numbers takes 2 ms on an ST, and there are eight in a line */
 static int same(PROC *p)
 {
-    long now[7];
+    long now[10];
+    int i;
     now[0] = (long)p->load << 16 | (p->parent & 0xffff);
     now[1] = (long)p->state << 16 | (p->nice & 0xffff);
     now[2] = run_time(p);
@@ -208,6 +257,13 @@ static int same(PROC *p)
     now[4] = (long)p->cpu << 16 | (p->threads & 0xffff);
     now[5] = (long)shown() << 16 | (ncpus & 0xffff);
     now[6] = mem_all;
+    now[7] = p->rd ^ p->wr << 7 ^ (long)p->files << 24;
+    now[8] = p->in ^ p->out << 9;
+    now[9] = *p->kind;
+    for (i = 0; p->waits[i]; i++)
+    {
+        now[9] = now[9] * 31 + p->waits[i];
+    }
     if (!memcmp(now, p->shown, sizeof now))
     {
         return 1;
@@ -219,7 +275,7 @@ static int same(PROC *p)
 /* only what is different is written, so that the choice and the place stay as they are */
 static void show_list(void)
 {
-    char b[40], old[40], row[200];
+    char b[40], old[40], row[300];
     int i, k, column, down = 1, changed = 0, n = page[shown()].n;
     const short *what = page[shown()].column;
     CONTROL *t = page[shown()].table;
@@ -528,14 +584,14 @@ int see_through(void)
 
 static void set_solid(int n)
 {
-    static CONTROL *const paper[] = { &main_list, &main_memlist, &cpum_view, &cpuh_view, &memm_view, &memh_view };
+    static CONTROL *const paper[] = { &main_list, &main_memlist, &main_iolist, &cpum_view, &cpuh_view, &memm_view, &memh_view };
     int i, k = 0;
     for (i = 0; i < 6; i++)
     {
         k = degree[i] == n ? i : k;
     }
     solid = degree[k];
-    for (i = 0; i < 6; i++)                     /* what has white paper of its own goes with the rest */
+    for (i = 0; i < 7; i++)                     /* what has white paper of its own goes with the rest */
     {
         paper[i]->glass = solid && solid < 100 ? solid : GLASS_USUAL;
     }
@@ -814,8 +870,17 @@ void on_page(FORM *f, CONTROL *c)
     (void)f;
     (void)c;
     menu_check(&menu_m_tab0, !shown());
-    menu_check(&menu_m_tab1, shown());
+    menu_check(&menu_m_tab1, shown() == 1);
+    menu_check(&menu_m_tab2, shown() == 2);
     menu_enable(&menu_m_bycpu, !shown());
+    menu_enable(&menu_m_bymem, shown() < 2);
+    if (shown() == 2 && !want_io)               /* not before, as it is a file for each process */
+    {
+        want_io = 1;
+        take();
+        return;
+    }
+    want_io = shown() == 2;
     show_all();
 }
 
@@ -863,6 +928,7 @@ DO(m_w4, toggle_window(4))
 DO(m_wall, all_windows())
 DO(m_tab0, go_page(0); on_page(NULL, NULL))
 DO(m_tab1, go_page(1); on_page(NULL, NULL))
+DO(m_tab2, go_page(2); on_page(NULL, NULL))
 DO(m_byname, sort_by(NAME_, -1))
 DO(m_bymem, sort_by(MEM_, -1))
 DO(m_bycpu, sort_by(CPU_, -1))

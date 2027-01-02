@@ -55,6 +55,9 @@ class Tests(App):
 
     NEXT = 'host cp -r NEXT/KERN/. KERN\nidle 2\n'      # what the kernel says a moment later
 
+    def test_io(self):                          # files and network, the kind of processor
+        self.run_('expect ARM64\nmenu View|Files and Network Tab\nidle\nexpect 1241\nexpect a file\nabsent runs, 3\nshot io.ppm\nmenu View|CPU Tab\nidle\nexpect ARM64\nkey ^Q\n')
+
     def test_list(self):                        # the share of one processor, sorting, a filter, without the system
         self.run_('expect FFRACT\nexpect 8 processors, 0.0\n' + self.NEXT.replace('idle 2\n', 'until 91.0\n') + 'shot a.ppm\nkey D\nkey O\nidle\nexpect DOZE\nabsent FFRACT\nkey Esc\nidle\nexpect FFRACT\nexpect (kernel)\nkey ^H\nidle\nabsent (kernel)\nabsent AESSYS\nexpect EMUDESK\nkey ^Q\n')
         self.run_('expect FFRACT\nabsent (kernel)\nkey ^Q\n')

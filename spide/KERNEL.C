@@ -2,6 +2,7 @@
  *   U:\KERN\CPUS          "cpu0 user system idle", a line for each processor, in ticks of 5 ms
  *   U:\KERN\MEMINFO       "MemTotal: 1062912 kB", "MemFree:  ..."
  *   U:\KERN\LOADAVG       "0.12 0.30 0.21 1/23 45"
+ *   U:\KERN\23\IO         SpriNTtoMac: "Cpu: ARM64", "Read: 12 kB" and so on, a line each
  *   U:\KERN\23\STAT       as in Linux: pid (name) state parent ... user system ... nice ... memory
  * and spr_list() gives all processes and their threads in one go. Kernels from before it was there have the texts only, without threads.
  * What other kernels tell comes from OTHERS.C.
@@ -456,7 +457,7 @@ static void read_procs(long ticks)
     drop_unseen();
 }
 
-/* ---- all of it ---- */
+/* ---- what they read and write ---- */
 
 static long after(const char *b, const char *word)
 {
@@ -469,6 +470,54 @@ static long after(const char *b, const char *word)
     return number(&s);
 }
 
+static void words_after(const char *b, const char *word, char *to, int size)
+{
+    char *s = strstr(b, word);
+    int n = 0;
+    if (s)
+    {
+        for (s += strlen(word); *s == ' ' || *s == '\t'; s++)
+        {
+        }
+        while (s[n] && s[n] != '\n' && s[n] != '\r' && n < size - 1)
+        {
+            to[n] = s[n];
+            n++;
+        }
+    }
+    to[n] = 0;
+}
+
+static void read_io(void)
+{
+    char path[40], b[500];
+    int i;
+    for (i = 0; i < nprocs; i++)
+    {
+        PROC *p = &procs[i];
+        if (p->owner || (*p->kind && !want_io))         /* the processor stays the same */
+        {
+            continue;
+        }
+        sprintf(path, "U:\\KERN\\%d\\IO", p->pid);
+        if (!is_sprint || !text_of(path, b, sizeof b))
+        {
+            strcpy(p->kind, "-");
+            strcpy(p->waits, "-");
+            continue;
+        }
+        words_after(b, "Cpu:", p->kind, sizeof p->kind);
+        words_after(b, "Waits:", p->waits, sizeof p->waits);
+        p->rd = after(b, "Read:");
+        p->wr = after(b, "Written:");
+        p->in = after(b, "NetIn:");
+        p->out = after(b, "NetOut:");
+        p->files = (short)after(b, "Files:");
+    }
+}
+
+/* ---- all of it ---- */
+
 void sample(void)
 {
     char b[300];
@@ -476,6 +525,7 @@ void sample(void)
     if (!no_kernel)
     {
         read_procs(ticks);
+        read_io();
     }
     else if (!is_sprint && read_others())
     {

@@ -12,4 +12,5 @@ def write(d, turn=0, n=8, procs=PROCS):
     put('MEMINFO', 'MemTotal: 1062912 kB\nMemFree:  %d kB\n' % (700000 - 9000 * turn)); put('LOADAVG', '1.42 0.90 0.31 3/8 15\n')
     for p in procs:
         q = os.path.join(k, str(p[0])); os.makedirs(q, exist_ok=True)
+        with open(os.path.join(q, 'IO'), 'w') as f: f.write('Cpu:\t%s\nRead:\t%d kB\nReads:\t9\nWritten:\t%d kB\nWrites:\t3\nNetIn:\t0 kB\nNetOut:\t%d kB\nFiles:\t%d\nThreads:\t1\nWaits:\t%s\n' % ('ARM64' if p[0] == 7 else '68030', 1234 + p[0], 70 + p[0], turn * 5, p[0] % 4, 'no' if p[2] == 'R' else 'a file'))
         with open(os.path.join(q, 'STAT'), 'w') as f: f.write(stat(p, p[4] + turn * (180 if p[2] == 'R' and p[0] else 3), p[5] + turn * 2))
