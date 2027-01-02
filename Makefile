@@ -39,7 +39,15 @@ FPRIO/fprio.app: FPRIO/fprio.c build.mk
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LIBS)
 	$(STRIP) $@
 
+# TaskMan and FPulse for SpriNTtoMac and SpriNTtoDOS, beside the usual ones:  make host OUT=/some/folder
+OUT ?= host
+host:
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -DHOST_KERNEL $(LDFLAGS) -o $(OUT)/taskman.app taskman.c rxsdk.c $(LIBS)
+	$(CC) $(CFLAGS) -DHOST_KERNEL $(LDFLAGS) -o $(OUT)/fpulse.app FPULSE/fpulse.c $(LIBS)
+	$(STRIP) $(OUT)/taskman.app $(OUT)/fpulse.app
+
 clean:
 	rm -f taskman.app FLOAD/fload.app FPULSE/fpulse.app FPRIO/fprio.app
 
-.PHONY: all taskman fload fpulse fprio clean
+.PHONY: all host taskman fload fpulse fprio clean
