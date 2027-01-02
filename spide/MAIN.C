@@ -535,7 +535,7 @@ void take(void)
 
 static long clock200(void)
 {
-    return *(volatile long *)0x4ba;
+    return TICKS200;
 }
 
 /* on a slow or a busy machine there is more time between two of them than the user has set: it never takes more than a third of the processor */
