@@ -59,6 +59,8 @@ extern short past_mem[PAST];
 extern long mem_all, mem_free;                  /* KB */
 extern char load_average[40];
 extern short all_user, all_sys;                 /* of the whole machine, thousandths */
+extern char processor[100], figures[5][2][24];   /* its name; what the kernel counts besides: what, and how much */
+extern int nfigures;
 void sample(void);
 PROC *proc_of(int pid);
 int is_system(const PROC *p);
@@ -72,7 +74,7 @@ int is_magic(void);
 int no_times(void);                             /* MagiC without MCPU.PRG */
 
 /* MAIN.C */
-extern int want_io;                             /* the page about files and the network is seen: KERNEL.C reads those figures, too */
+extern int want_io;                             /* the page about files and the network, or what all of them do together, is seen: KERNEL.C reads those figures, too */
 extern int hide_system, interval;               /* thousandths of a second */
 void take(void);                                /* a sample, and all is shown again */
 void set_interval(int ms);
@@ -80,7 +82,12 @@ int see_through(void);                          /* the paper of the graphs is */
 void windows_away(int away);                    /* 0: those that went come back */
 char *permille(int v, char *b);                 /* "42.5" */
 
+/* PERF.C */
+extern int kernel_times, show_details, show_figures;
+
 /* DRAW.C, PORT.C */
+void lamps(int x, int y, int w, int n, int low, int all, int color);
+int best_columns(int wide, int high);
 void port_open(void);
 void watch_tick(void);
 #endif

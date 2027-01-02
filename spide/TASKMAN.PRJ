@@ -1,6 +1,6 @@
 ; TaskMan for SpriNTtoMac is a SpIDE project
 project "TaskMan"
-version "2.1"
+version "2.2"
 type c
 forms 1
 kind form
@@ -18,6 +18,7 @@ file "MAIN.C"
 file "KERNEL.C"
 file "OTHERS.C"
 file "DRAW.C"
+file "PERF.C"
 file "PORT.C"
 menu "File"
  item "Quit\t^Q" click=m_quit
@@ -44,6 +45,11 @@ menu "View"
  item "CPU Tab" click=m_tab0
  item "Memory Tab" click=m_tab1
  item "Files and Network Tab" click=m_tab2
+ item "Performance Tab\tF6" click=m_tab3
+ line
+ item "Kernel Times" click=m_ktimes
+ item "Processor Details" click=m_details
+ item "Kernel Figures" click=m_figures
 menu "Sort"
  item "By Name" click=m_byname
  item "By Memory" click=m_bymem

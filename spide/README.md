@@ -1,7 +1,7 @@
 # TaskMan for SpriNTtoMac
 
 The task manager for [SpriNTtoMac](https://github.com/FrankBRetro/SpriNTtoMac), with an interface made with SpIDE from the [spasm](https://github.com/FrankBRetro/spasm)
-project. It also runs under SpriNT on an Atari, MultiTOS, FreeMiNT and MagiC. It is a program of its own: the TaskMan in the folder above, which is smaller, is as it was, and shares no code with this one.
+project. It also runs under SpriNT on an Atari, SpriNTtoDOS on a PC, MultiTOS, FreeMiNT and MagiC. It is a program of its own: the TaskMan in the folder above, which is smaller, is as it was, and shares no code with this one.
 
 ![The five windows](docs/processes.png)
 
@@ -11,12 +11,17 @@ It works as the other TaskMan does, with the same five windows:
 - The page *Files and Network* tells what each program has read and written since it was started, what came from the network and went to it, how many files it has open and what it waits for.
   *Kind*, on the page *CPU*, is the processor that the program is made for: 68030, or ARM64 for one in the Mac's own code. The memory of those, which is the Mac's, is in their figure too.
   These figures come from SpriNTtoMac (`U:\KERN\<number>\IO`); other systems have a dash there.
+- The page *Performance* has all of it at a glance: how busy each processor is and was, the memory, and below that, if the window is high enough, how many programs and threads there are,
+  the processor's name and what the kernel counts (switches a second, load, what goes to files and the network). *View > Kernel Times* draws the kernel's part as a red line; *Processor Details*
+  and *Kernel Figures* take those two away. The other windows can be closed then. The processor's name comes from `U:\KERN\cpuinfo`, which SpriNTtoDOS has; elsewhere it is the Atari's cookie.
 - **CPU** and **CPU History**: how busy the processors are, now and before. Red is the kernel, blue are the programs. With room enough there is a graph for each of the Mac's processors
   that SpriNT uses.
 - **Memory** and **Memory History**: how much is in use.
 - Closing a window only hides it, and the *View* menu shows it again, or all of them. The program remembers which are open and where.
 
 ![Priority](docs/priority.png)
+
+![Performance](docs/performance.png)
 
 - **Threads** are listed below their program, with their own state, share, time and priority; the program shows the sum. *runs, 3* is the number of the processor, as in the graphs. *View > Threads* (^T) leaves
   them out. The priority can be set for a single thread; *Stop* and *Kill* always mean the whole program.

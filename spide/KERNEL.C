@@ -26,6 +26,9 @@ short all_user, all_sys;
  * The program in front gets the second one from the AES */
 const LEVEL level[LEVELS] = { { -20, "Real time" }, { -5, "Display" }, { 0, "Normal" }, { 20, "Low" } };
 
+char processor[100], figures[5][2][24];
+int nfigures;
+
 static int room, is_sprint;
 
 static void note_cpu(CPU *c, unsigned long user, unsigned long sys, unsigned long all);
@@ -516,6 +519,146 @@ static void read_io(void)
     }
 }
 
+/* ---- the page about performance ---- */
+
+static void figure(const char *what, const char *much)
+{
+    if (nfigures < 5)
+    {
+        strcpy(figures[nfigures][0], what);
+        sprintf(figures[nfigures++][1], "%.23s", much);
+    }
+}
+
+/* "12 KB/s", of what all programs have read or so; the sum goes down when one of them ends */
+static void rate(const char *what, unsigned long now, unsigned long *before, long ticks)
+{
+    char b[24];
+    long v = *before && now > *before ? (long)((now - *before) * 200 / ticks) : 0;
+    sprintf(b, v > 9999 ? "%ld MB/s" : "%ld KB/s", v > 9999 ? v / 1024 : v);
+    *before = now;
+    figure(what, b);
+}
+
+static void read_figures(long ticks)
+{
+    static unsigned long switches, files, net;
+    unsigned long v, r = 0, w = 0, n = 0, o = 0;
+    char b[600], t[24];
+    int i;
+    nfigures = 0;
+    if (!is_sprint || ticks <= 0)
+    {
+        return;
+    }
+    if (text_of("U:\\KERN\\SCHED", b, sizeof b))
+    {
+        v = after(b, "switches:");
+        sprintf(t, "%ld", switches ? (long)((v - switches) * 200 / ticks) : 0L);
+        switches = v;
+        figure("Switches/s", t);
+    }
+    if (text_of("U:\\KERN\\UPTIME", b, sizeof b))
+    {
+        v = atol(b);
+        sprintf(t, "%ld:%02ld:%02ld", v / 3600, v / 60 % 60, v % 60);
+        figure("Up", t);
+    }
+    sprintf(t, "%.4s", load_average);
+    figure("Load", t);
+    if (!want_io)
+    {
+        return;
+    }
+    for (i = 0; i < nprocs; i++)
+    {
+        if (!procs[i].owner)
+        {
+            r += procs[i].rd;
+            w += procs[i].wr;
+            n += procs[i].in;
+            o += procs[i].out;
+        }
+    }
+    if (r + w + n + o)                          /* this kernel counts that */
+    {
+        rate("Files", r + w, &files, ticks);
+        rate("Network", n + o, &net, ticks);
+    }
+}
+
+/* the processor by its own words, or by the Atari's cookie */
+static long look_cpu(void)
+{
+    long *c = *(long **)0x5a0;
+    for (; c && c[0]; c += 2)
+    {
+        if (c[0] == 0x5f435055)                 /* _CPU */
+        {
+            return c[1] & 0xffff;
+        }
+    }
+    return 0;
+}
+
+/* "Intel(R) Core(TM) i5-9500T CPU @ 2.20GHz": the name without what lawyers and sellers have added */
+static void plain_name(char *s)
+{
+    char *d = s, *p;
+    for (p = s; *p; )
+    {
+        if (!strncmp(p, "(R)", 3))
+        {
+            p += 3;
+        }
+        else if (!strncmp(p, "(TM)", 4))
+        {
+            p += 4;
+        }
+        else if (!strncmp(p, " CPU", 4) && (p[4] == ' ' || !p[4]))
+        {
+            p += 4;
+        }
+        else if (!strncmp(p, " @ ", 3))
+        {
+            break;
+        }
+        else
+        {
+            *d++ = *p++;
+        }
+    }
+    *d = 0;
+}
+
+static void read_processor(void)
+{
+    char b[700], name[60], flags[60];
+    long v;
+    if (text_of("U:\\KERN\\CPUINFO", b, sizeof b))
+    {
+        words_after(b, "model:", name, sizeof name);
+        plain_name(name);
+        v = after(b, "mhz:");
+        if (v)
+        {
+            sprintf(processor, "%s\n%ld MHz, %ld bits", name, v, after(b, "bits:"));
+        }
+        else
+        {
+            sprintf(processor, "%s\n%ld bits", name, after(b, "bits:"));
+        }
+        words_after(b, "flags:", flags, sizeof flags);
+        if (strstr(flags, "sse2"))
+        {
+            strcat(processor, strstr(flags, "avx") ? ", AVX" : ", SSE2");
+        }
+        return;
+    }
+    v = Supexec(look_cpu);
+    sprintf(processor, v ? "680%02ld" : "68000", v);
+}
+
 /* ---- all of it ---- */
 
 void sample(void)
@@ -554,6 +697,11 @@ void sample(void)
         s[s > b ? -1 : 0] = 0;
         sprintf(load_average, "%.39s", b);
     }
+    if (!*processor)
+    {
+        read_processor();
+    }
+    read_figures(ticks);
     at = (at + 1) % PAST;
     samples += samples < PAST;
     watch_tick();

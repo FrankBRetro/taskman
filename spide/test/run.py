@@ -58,6 +58,12 @@ class Tests(App):
     def test_io(self):                          # files and network, the kind of processor
         self.run_('expect ARM64\nmenu View|Files and Network Tab\nidle\nexpect 1241\nexpect a file\nabsent runs, 3\nshot io.ppm\nmenu View|CPU Tab\nidle\nexpect ARM64\nkey ^Q\n')
 
+    def test_performance(self):                 # the last page: figures, and nothing can be stopped from there; the menu takes parts of it away
+        self.put('KERN/CPUINFO', 'vendor: GenuineIntel\nmodel: Intel(R) Core(TM) i5-9500T CPU @ 2.20GHz\nmhz: 2208\nbits: 64\nflags: fpu sse2 avx\n')
+        self.put('KERN/SCHED', 'switches: 1000\n')
+        self.run_('expect FFRACT\nclicktext FFRACT\nmenu View|Performance Tab\nidle\nclick 629 30\nidle\nexpect Most used\nexpect i5-9500T\nexpect 2208 MHz\nexpect Switches/s\n' + self.NEXT + 'shot p.ppm\nkey ^K\nidle\nabsent cannot save\nmenu View|Processor Details\nidle\nabsent i5-9500T\nmenu View|Kernel Figures\nidle\nabsent Switches/s\nmenu View|CPU Tab\nidle\nexpect FFRACT\nkey ^Q\n')
+        self.run_('menu View|Performance Tab\nidle\nclick 629 30\nidle\nexpect Most used\nabsent i5-9500T\nkey ^Q\n')
+
     def test_list(self):                        # the share of one processor, sorting, a filter, without the system
         self.run_('expect FFRACT\nexpect 8 processors, 0.0\n' + self.NEXT.replace('idle 2\n', 'until 91.0\n') + 'shot a.ppm\nkey D\nkey O\nidle\nexpect DOZE\nabsent FFRACT\nkey Esc\nidle\nexpect FFRACT\nexpect (kernel)\nkey ^H\nidle\nabsent (kernel)\nabsent AESSYS\nexpect EMUDESK\nkey ^Q\n')
         self.run_('expect FFRACT\nabsent (kernel)\nkey ^Q\n')

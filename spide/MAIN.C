@@ -25,6 +25,11 @@ static struct
     { &main_iolist, { NAME_, PID_, READ_, WRITTEN_, IN_, OUT_, FILES_, WAITS_ }, 8, 2 }
 };
 
+static int graphs_seen(void)                    /* the last page, which has no list */
+{
+    return ctl_value(&main_page) == 3;
+}
+
 static int shown(void)                          /* which of them */
 {
     int k = ctl_value(&main_page);
@@ -424,7 +429,14 @@ static void show_all(void)
             }
             else
             {
-                show_list();
+                if (graphs_seen())
+                {
+                    ctl_redraw(&main_perf);
+                }
+                else
+                {
+                    show_list();
+                }
                 on_list(NULL, NULL);
                 show_line();
             }
@@ -584,14 +596,14 @@ int see_through(void)
 
 static void set_solid(int n)
 {
-    static CONTROL *const paper[] = { &main_list, &main_memlist, &main_iolist, &cpum_view, &cpuh_view, &memm_view, &memh_view };
+    static CONTROL *const paper[] = { &main_list, &main_memlist, &main_iolist, &main_perf, &cpum_view, &cpuh_view, &memm_view, &memh_view };
     int i, k = 0;
     for (i = 0; i < 6; i++)
     {
         k = degree[i] == n ? i : k;
     }
     solid = degree[k];
-    for (i = 0; i < 7; i++)                     /* what has white paper of its own goes with the rest */
+    for (i = 0; i < 8; i++)                     /* what has white paper of its own goes with the rest */
     {
         paper[i]->glass = solid && solid < 100 ? solid : GLASS_USUAL;
     }
@@ -634,6 +646,10 @@ static void set_threads(int on)
 static int picked(short *pid, int most)
 {
     int i, n = 0;
+    if (graphs_seen())                          /* nobody can see what is picked */
+    {
+        return 0;
+    }
     for (i = -1; (i = table_picked(page[shown()].table, i)) >= 0 && n < most; )
     {
         int k = (int)table_tag(page[shown()].table, i);
@@ -837,6 +853,10 @@ void on_bar(FORM *f, CONTROL *c)
 static void sort_by(int what, int down)
 {
     int i, k = shown(), was, d = 1;
+    if (graphs_seen())
+    {
+        return;
+    }
     was = table_sorted(page[k].table, &d);
     if (what >= 0)
     {
@@ -869,26 +889,40 @@ void on_page(FORM *f, CONTROL *c)
 {
     (void)f;
     (void)c;
-    menu_check(&menu_m_tab0, !shown());
+    int io = shown() == 2 || (graphs_seen() && show_figures);
+    menu_check(&menu_m_tab0, !shown() && !graphs_seen());
     menu_check(&menu_m_tab1, shown() == 1);
     menu_check(&menu_m_tab2, shown() == 2);
-    menu_enable(&menu_m_bycpu, !shown());
-    menu_enable(&menu_m_bymem, shown() < 2);
-    if (shown() == 2 && !want_io)               /* not before, as it is a file for each process */
+    menu_check(&menu_m_tab3, graphs_seen());
+    menu_enable(&menu_m_bycpu, !shown() && !graphs_seen());
+    menu_enable(&menu_m_bymem, shown() < 2 && !graphs_seen());
+    if (io && !want_io)               /* not before, as it is a file for each process */
     {
         want_io = 1;
         take();
         return;
     }
-    want_io = shown() == 2;
+    want_io = io;
     show_all();
+}
+
+/* what the last page shows besides */
+static void set_shown(int *what, int on, MENUITEM *m, const char *name)
+{
+    *what = on;
+    menu_check(m, on);
+    set_setting_number(name, on);
+    on_page(NULL, NULL);
 }
 
 void on_find(FORM *f, CONTROL *c)
 {
     (void)f;
     (void)c;
-    show_list();
+    if (!graphs_seen())
+    {
+        show_list();
+    }
 }
 
 void on_system(FORM *f, CONTROL *c)
@@ -929,6 +963,10 @@ DO(m_wall, all_windows())
 DO(m_tab0, go_page(0); on_page(NULL, NULL))
 DO(m_tab1, go_page(1); on_page(NULL, NULL))
 DO(m_tab2, go_page(2); on_page(NULL, NULL))
+DO(m_tab3, go_page(3); on_page(NULL, NULL))
+DO(m_ktimes, set_shown(&kernel_times, !kernel_times, &menu_m_ktimes, "ktimes"))
+DO(m_details, set_shown(&show_details, !show_details, &menu_m_details, "details"))
+DO(m_figures, set_shown(&show_figures, !show_figures, &menu_m_figures, "figures"))
 DO(m_byname, sort_by(NAME_, -1))
 DO(m_bymem, sort_by(MEM_, -1))
 DO(m_bycpu, sort_by(CPU_, -1))
@@ -958,7 +996,9 @@ void app_start(void)
     sample();                                   /* how many processors there are */
     place_windows();
     all_windows();                              /* the list comes last, in front */
-    on_page(NULL, NULL);
+    set_shown(&kernel_times, (int)setting_number("ktimes", 1), &menu_m_ktimes, "ktimes");
+    set_shown(&show_details, (int)setting_number("details", 1), &menu_m_details, "details");
+    set_shown(&show_figures, (int)setting_number("figures", 1), &menu_m_figures, "figures");
     set_system(!setting_number("system", 1));
     set_threads((int)setting_number("threads", 1));
     set_interval((int)setting_number("rate", 1000));

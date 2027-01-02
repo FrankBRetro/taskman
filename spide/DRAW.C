@@ -47,7 +47,7 @@ static void graph(int x, int y, int w, int h, const short *low, const short *hig
 }
 
 /* how many graphs beside each other: what makes each about twice as wide as high */
-static int best_columns(int wide, int high)
+int best_columns(int wide, int high)
 {
     int c, best = 1, good = 0;
     for (c = 1; c <= ncpus; c++)
@@ -129,7 +129,7 @@ void on_mem_draw(FORM *f, CONTROL *c)
 }
 
 /* one column of n lamps, the lowest one at y */
-static void lamps(int x, int y, int w, int n, int low, int all, int color)
+void lamps(int x, int y, int w, int n, int low, int all, int color)
 {
     int i, red = ((long)low * n + 500) / 1000, lit = ((long)all * n + 500) / 1000;
     for (i = 0; i < n; i++)
