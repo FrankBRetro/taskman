@@ -67,6 +67,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../magsamp.h"
+#include "../kernmem.h"
 
 /* MiNTLib and libcmini both reserve a 64K stack unless told otherwise;
  * nothing here recurses or keeps large locals, so 16K is plenty. */
@@ -181,7 +182,8 @@ static int is_aes(const char *name, int len)
 
 static short cpu_usr, cpu_sys;          /* permille */
 static short mem_pm;                    /* permille of physical RAM used */
-static long  mem_phys, mem_free;
+static unsigned long  mem_phys, mem_free;    /* KB */
+static KERNMEM kmem;                    /* all64: what 64-bit programs may take beside that, on SpriNTtoMac */
 static int   have_data;
 static int   cpu_avail = 1;             /* kernel reports CPU time per process */
 static int   is_magic;                  /* MagiC: no per-process CPU time      */
@@ -474,13 +476,23 @@ static void set_clip(const GRECT *r, int on)
     vs_clip(vh, on, pxy);
 }
 
-static void fmt_mem(long bytes, char *out)
+static void fmt_kb(unsigned long k, char *out)
 {
-    long k = (bytes + 1023) / 1024;
     if (k < 1024)
-        sprintf(out, "%ldK", k);
+        sprintf(out, "%luK", k);
+    else if (k < 10240000UL)
+        sprintf(out, "%lu.%luM", k / 1024, (k % 1024) * 10 / 1024);
     else
-        sprintf(out, "%ld.%ldM", k / 1024, (k % 1024) * 10 / 1024);
+        sprintf(out, "%lu.%luG", k / 1048576UL, (k % 1048576UL) / 104858UL);
+}
+
+/* permille of all that is used */
+static short part(unsigned long all, unsigned long left)
+{
+    unsigned long used = left > all ? 0 : all - left;
+
+    used = all > 1000 ? used / (all / 1000) : 0;
+    return used > 1000 ? 1000 : (short)used;
 }
 
 static void fmt_pct(int pm, char *out)
@@ -647,7 +659,7 @@ static void sample(void)
 {
     long now = now_ms(), dt = now - last_sample_ms;
     unsigned long sum_all = 0, busy = 0, ksys = 0, total;
-    long st, tt, fst, ftt, used;
+    unsigned long st, tt, fst, ftt;
     int i, ok;
 
     last_sample_ms = now;
@@ -733,17 +745,19 @@ static void sample(void)
     /* memory */
     st = Supexec(read_phystop);
     tt = Supexec(read_ramtop);
-    tt = tt > 0x01000000L ? tt - 0x01000000L : 0;
-    fst = (long)Mxalloc(-1L, 0);
-    ftt = tt ? (long)Mxalloc(-1L, 1) : 0;
-    if (fst < 0) fst = 0;
-    if (ftt < 0) ftt = 0;
-    mem_phys = st + tt;
-    mem_free = fst + ftt;
-    used = mem_phys - mem_free;
-    if (used < 0) used = 0;
-    mem_pm = mem_phys >= 1024 ? (short)(used / 1024 * 1000L / (mem_phys / 1024)) : 0;
-    if (mem_pm > 1000) mem_pm = 1000;
+    if (kern_mem(&kmem)) {              /* SpriNT tells it */
+        mem_phys = kmem.all;
+        mem_free = kmem.left;
+    } else {
+        tt = tt > 0x01000000UL ? tt - 0x01000000UL : 0;
+        fst = (unsigned long)Mxalloc(-1L, 0);
+        ftt = tt ? (unsigned long)Mxalloc(-1L, 1) : 0;
+        if (fst > (unsigned long)-1000L) fst = 0;       /* an error */
+        if (ftt > (unsigned long)-1000L) ftt = 0;
+        mem_phys = st / 1024 + tt / 1024;
+        mem_free = fst / 1024 + ftt / 1024;
+    }
+    mem_pm = part(mem_phys, mem_free);
 
     have_data = ok;
 }
@@ -978,7 +992,7 @@ static void draw_bar(short hx, short hw, short hy, short hh, const char *title,
 static void draw_bars(const GRECT *work, const GRECT *clip)
 {
     short headh = hchar + 8, foot = hchar + 10;
-    short hw, gap, x0, hy, hh;
+    short hw, gap, x0, hy, hh, n = kmem.all64 ? 3 : 2;  /* SpriNTtoMac: memory of 32-bit and of 64-bit programs */
     GRECT r = *work;
 
     if (rect_intersect(clip, &r))
@@ -987,9 +1001,9 @@ static void draw_bars(const GRECT *work, const GRECT *clip)
     /* the bars fill the window: half a character of margin at each side
      * and one character between them */
     gap = wchar;
-    hw = (work->g_w - wchar - gap) / 2;
+    hw = (work->g_w - wchar - (n - 1) * gap) / n;
     if (hw < 3 * wchar) hw = 3 * wchar;
-    x0 = work->g_x + (work->g_w - (2 * hw + gap)) / 2;
+    x0 = work->g_x + (work->g_w - (n * hw + (n - 1) * gap)) / 2;
     hy = work->g_y + headh;
     hh = work->g_h - headh - foot;
     if (hh < 16) hh = 16;
@@ -999,22 +1013,21 @@ static void draw_bars(const GRECT *work, const GRECT *clip)
         draw_bar(x0, hw, hy, hh, "CPU", cpu_usr + cpu_sys, cpu_sys, C_CPU, NULL);
     else
         draw_bar(x0, hw, hy, hh, "CPU", -1, 0, C_CPU, NULL);
-    draw_bar(x0 + hw + gap, hw, hy, hh, "Memory", mem_pm, 0, C_MEM, NULL);
+    draw_bar(x0 + hw + gap, hw, hy, hh, n < 3 ? "Memory" : hw < 7 * wchar ? "32b" : "32-bit", mem_pm, 0, C_MEM, NULL);
+    if (n > 2)
+        draw_bar(x0 + 2 * (hw + gap), hw, hy, hh, hw < 7 * wchar ? "64b" : "64-bit", part(kmem.all64, kmem.left64), 0, C_MEM, NULL);
 }
 
-/* split the work area into the two meter cells */
-static void cells(const GRECT *w, GRECT *a, GRECT *b)
+/* the cell of meter i of n */
+static void cell(const GRECT *w, short i, short n, GRECT *c)
 {
-    *a = *w;
-    *b = *w;
+    *c = *w;
     if (w->g_w >= w->g_h) {             /* side by side */
-        a->g_w = w->g_w / 2;
-        b->g_x = w->g_x + a->g_w;
-        b->g_w = w->g_w - a->g_w;
+        c->g_x = w->g_x + (short)((long)w->g_w * i / n);
+        c->g_w = w->g_x + (short)((long)w->g_w * (i + 1) / n) - c->g_x;
     } else {                            /* stacked */
-        a->g_h = w->g_h / 2;
-        b->g_y = w->g_y + a->g_h;
-        b->g_h = w->g_h - a->g_h;
+        c->g_y = w->g_y + (short)((long)w->g_h * i / n);
+        c->g_h = w->g_y + (short)((long)w->g_h * (i + 1) / n) - c->g_y;
     }
 }
 
@@ -1022,9 +1035,11 @@ static void draw_all(const GRECT *work, const GRECT *clip)
 {
     GRECT ca, cb;
     METER ma, mb;
+    short n = kmem.all64 ? 3 : 2;
     char d1[40], d2[40], s1[24], s2[24], a[16], b[16];
 
-    cells(work, &ca, &cb);
+    cell(work, 0, n, &ca);
+    cell(work, 1, n, &cb);
     if (mode == MODE_BARS)
         draw_bars(work, clip);
     else {
@@ -1032,8 +1047,8 @@ static void draw_all(const GRECT *work, const GRECT *clip)
     meter_layout(&cb, &mb);
 
     sprintf(d1, "usr %d%%  sys %d%%", (cpu_usr + 5) / 10, (cpu_sys + 5) / 10);
-    fmt_mem(mem_phys - mem_free > 0 ? mem_phys - mem_free : 0, a);
-    fmt_mem(mem_phys, b);
+    fmt_kb(mem_phys > mem_free ? mem_phys - mem_free : 0, a);
+    fmt_kb(mem_phys, b);
     sprintf(d2, "%s of %s", a, b);
     sprintf(s1, "u%d s%d", (cpu_usr + 5) / 10, (cpu_sys + 5) / 10);
     sprintf(s2, "%s/%s", a, b);
@@ -1044,7 +1059,16 @@ static void draw_all(const GRECT *work, const GRECT *clip)
     }
     draw_meter(&ma, clip, "CPU", cpu_avail ? cpu_usr + cpu_sys : -1, cpu_sys,
                d1, s1, "CPU %");
-    draw_meter(&mb, clip, "Memory", mem_pm, -1, d2, s2, "MEM %");
+    draw_meter(&mb, clip, n > 2 ? "32-bit memory" : "Memory", mem_pm, -1, d2, s2, "MEM %");
+    if (n > 2) {
+        cell(work, 2, n, &cb);
+        meter_layout(&cb, &mb);
+        fmt_kb(kmem.all64 > kmem.left64 ? kmem.all64 - kmem.left64 : 0, a);
+        fmt_kb(kmem.all64, b);
+        sprintf(d2, "%s of %s", a, b);
+        sprintf(s2, "%s/%s", a, b);
+        draw_meter(&mb, clip, "64-bit memory", part(kmem.all64, kmem.left64), -1, d2, s2, "MEM %");
+    }
     }
 }
 

@@ -82,6 +82,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "magsamp.h"
+#include "kernmem.h"
 
 /* MiNTLib and libcmini both reserve a 64K stack unless told otherwise;
  * nothing here recurses or keeps large locals, so 16K is plenty. */
@@ -328,7 +329,8 @@ static short h_mused[HIST], h_mfree[HIST];  /* permille of physical RAM */
 static short mem_used_pm;
 static int   h_head, h_count;
 
-static long  mem_st, mem_tt, mem_tasks, free_st, free_tt;
+static unsigned long  mem_st, mem_tt, mem_tasks, free_st, free_tt;   /* bytes: more than 2 GB is there on SpriNTtoMac */
+static KERNMEM kmem;                        /* all64: KB that 64-bit programs may take beside that */
 static long  last_sample_ms;
 static long  sample_ms = 1000L;
 static short my_pid;
@@ -558,13 +560,19 @@ static void txt_right(int c, short xr, short y, const char *s, int maxchars)
     txt(c, xr - n * wchar, y, s, maxchars);
 }
 
-static void fmt_mem(long bytes, char *out)
+static void fmt_kb(unsigned long k, char *out)
 {
-    long k = (bytes + 1023) / 1024;
     if (k < 10000)
-        sprintf(out, "%ldK", k);
+        sprintf(out, "%luK", k);
+    else if (k < 10240000UL)
+        sprintf(out, "%lu.%luM", k / 1024, (k % 1024) * 10 / 1024);
     else
-        sprintf(out, "%ld.%ldM", k / 1024, (k % 1024) * 10 / 1024);
+        sprintf(out, "%lu.%luG", k / 1048576UL, (k % 1048576UL) / 104858UL);
+}
+
+static void fmt_mem(unsigned long bytes, char *out)
+{
+    fmt_kb(bytes / 1024 + (bytes % 1024 != 0), out);
 }
 
 static void fmt_time(unsigned long ms, char *out)
@@ -1239,14 +1247,18 @@ static void sample(void)
     /* memory */
     mem_st = Supexec(read_phystop);
     mem_tt = Supexec(read_ramtop);
-    if (mem_tt > 0x01000000L)
+    if (mem_tt > 0x01000000UL)
         mem_tt -= 0x01000000L;
     else
         mem_tt = 0;
-    free_st = (long)Mxalloc(-1L, 0);
-    free_tt = mem_tt ? (long)Mxalloc(-1L, 1) : 0;
-    if (free_st < 0) free_st = 0;
-    if (free_tt < 0) free_tt = 0;
+    free_st = (unsigned long)Mxalloc(-1L, 0);
+    free_tt = mem_tt ? (unsigned long)Mxalloc(-1L, 1) : 0;
+    if (free_st > (unsigned long)-1000L) free_st = 0;       /* an error */
+    if (free_tt > (unsigned long)-1000L) free_tt = 0;
+    if (kern_mem(&kmem) && mem_tt) {            /* SpriNT tells all that is free, not only the largest piece */
+        mem_tt = kmem.all * 1024 > mem_st ? kmem.all * 1024 - mem_st : 0;
+        free_tt = kmem.left * 1024 > free_st ? kmem.left * 1024 - free_st : 0;
+    }
     mem_tasks = 0;
     for (i = 0; i < ntask; i++)
         if (!hidden(tasks[i].name))
@@ -1255,10 +1267,10 @@ static void sample(void)
     /* memory in use = physical - free (GEMDOS reports the largest free
      * block of ST and of TT RAM, so fragmentation counts as used) */
     {
-        long phys = mem_st + mem_tt, used = phys - free_st - free_tt;
+        unsigned long phys = mem_st + mem_tt, used = phys - free_st - free_tt;
         int idx = (h_head - 1 + HIST) % HIST;
-        if (used < 0) used = 0;
-        mem_used_pm = phys >= 1024 ? (short)(used / 1024 * 1000L / (phys / 1024)) : 0;
+        if (free_st + free_tt > phys) used = 0;
+        mem_used_pm = phys >= 1024 ? (short)(used / 1024 * 1000UL / (phys / 1024)) : 0;
         if (mem_used_pm > 1000) mem_used_pm = 1000;
         h_mused[idx] = mem_used_pm;
         h_mfree[idx] = 1000 - mem_used_pm;
@@ -1554,7 +1566,7 @@ static void draw_header(const TLAYOUT *L)
 /* text for one cell; may change the colour */
 static void cell_text(const TASK *t, int key, char *s, int *c, int plain)
 {
-    long phys = mem_st + mem_tt;
+    unsigned long phys = mem_st + mem_tt;
 
     switch (key) {
     case K_NAME:
@@ -1682,7 +1694,7 @@ static void draw_footer(const TLAYOUT *L)
     const GRECT *f = &L->foot;
     short lh = hchar + 2, y = f->g_y + 6, x1 = f->g_x + wchar, x2, head_end;
     char a[24], b[24], s[64];
-    long phys = mem_st + mem_tt;
+    unsigned long phys = mem_st + mem_tt;
 
     if (f->g_h <= 0)
         return;
@@ -1700,7 +1712,9 @@ static void draw_footer(const TLAYOUT *L)
     txt(C_TEXT, x1, y + 2 * lh, s, 0);
     fmt_mem(free_st, a);
     fmt_mem(free_tt, b);
-    if (mem_tt)
+    if (kmem.all64) {
+        sprintf(s, "Free 32b %luM 64b %luM", (free_st + free_tt) >> 20, kmem.left64 >> 10);
+    } else if (mem_tt)
         sprintf(s, "Free ST %s  TT %s", a, b);
     else
         sprintf(s, "Free:      %s", a);
@@ -1723,9 +1737,16 @@ static void draw_footer(const TLAYOUT *L)
             else st_used += tasks[i].mem;
         }
         txt(C_DIM, x2, y, "RAM USED BY TASKS", 0);
-        fmt_pm(phys > 0 ? (int)(mem_tasks / 1024 * 1000L / (phys / 1024)) : 0, a);
+        fmt_pm(phys > 0 ? (int)(mem_tasks / 1024 * 1000UL / (phys / 1024)) : 0, a);
         sprintf(s, "Total %s", a);
         txt(C_TEXT, x2, y + lh, s, 0);
+        if (kmem.all64) {               /* what 32-bit programs share, and what 64-bit ones have beside it */
+            txt(C_DIM, x2, y + 2 * lh, "32-bit", 0);
+            meter_bar(bx, y + 2 * lh, bxr, y + 3 * lh - 3, (phys - free_st - free_tt) / 1024, phys / 1024, C_USR);
+            txt(C_DIM, x2, y + 3 * lh, "64-bit", 0);
+            meter_bar(bx, y + 3 * lh, bxr, y + 4 * lh - 3, kmem.all64 - kmem.left64, kmem.all64, C_METON);
+            return;
+        }
         txt(C_DIM, x2, y + 2 * lh, "ST RAM", 0);
         meter_bar(bx, y + 2 * lh, bxr, y + 3 * lh - 3, st_used, mem_st, C_USR);
         if (mem_tt) {
@@ -1896,9 +1917,8 @@ static void draw_hist_label(int win, const GRECT *lab)
 
     rbox(C_BLACK, lab);
     if (win == W_MHIST) {
-        long phys = mem_st + mem_tt;
-        long used = phys - free_st - free_tt;
-        if (used < 0) used = 0;
+        unsigned long phys = mem_st + mem_tt;
+        unsigned long used = free_st + free_tt > phys ? 0 : phys - free_st - free_tt;
         fmt_mem(used, a);
         sprintf(s, "Used %s", a);
         txt(C_METON, x, lab->g_y + 3, s, 0);
@@ -3171,7 +3191,7 @@ static long tm_command(void *user, char *line, RxsResult *res)
         return 0;
     }
     if (!strcmp(cmd, "MEM")) {                  /* "used% freeST freeTT" (bytes) */
-        sprintf(buf, "%s %ld %ld", pm(mem_used_pm, a), free_st, free_tt);
+        sprintf(buf, "%s %lu %lu", pm(mem_used_pm, a), free_st, free_tt);
         rxs_set_result(res, buf, -1);
         return 0;
     }
