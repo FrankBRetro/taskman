@@ -83,7 +83,7 @@ static void curves(int x, int y, int w, int h, const short *all, const short *mo
     }
 }
 
-static void meter(const char *title, int x, int y, int w, int h, int low, int all, int color, const char *below)
+static void meter(const char *title, int x, int y, int w, int h, int low, int all, int second, int color, const char *below)
 {
     int ix, iy, iw, ih, n;
     group(title, x, y, w, h, &ix, &iy, &iw, &ih);
@@ -93,7 +93,15 @@ static void meter(const char *title, int x, int y, int w, int h, int low, int al
     if (n > 2)
     {
         int wide = iw - 16 > 40 ? 40 : iw - 16;
-        lamps(ix + (iw - wide) / 2, iy + 1 + n * 4, wide, n, low, all, color);
+        if (second >= 0)                        /* two columns: the second one is blue */
+        {
+            lamps(ix + (iw - wide) / 2, iy + 1 + n * 4, wide / 2 - 1, n, low, all, color);
+            lamps(ix + (iw - wide) / 2 + wide / 2 + 1, iy + 1 + n * 4, wide / 2 - 1, n, 0, second, CYAN);
+        }
+        else
+        {
+            lamps(ix + (iw - wide) / 2, iy + 1 + n * 4, wide, n, low, all, color);
+        }
     }
     draw_color(draw_colours() > 4 ? GREEN : WHITE);
     draw_text(ix + (iw - draw_text_width(below)) / 2, iy + ih - th - 1, below);
@@ -151,9 +159,9 @@ void on_perf_draw(FORM *f, CONTROL *c)
     {
         threads += !procs[i].owner && procs[i].threads > 1;
     }
-    peak = mem_all - mem_free > peak ? mem_all - mem_free : peak;
+    peak = mem_all - mem_free + nat_all - nat_free > peak ? mem_all - mem_free + nat_all - nat_free : peak;
 
-    lines = show_details ? 5 : show_figures && nfigures > 3 ? nfigures : 3;
+    lines = show_details || nat_all ? 5 : show_figures && nfigures > 3 ? nfigures : 3;
     low = (lines + 1) * (th + 1) + 12;
     low = r.h - low < 2 * (3 * th + 20) ? 0 : low;      /* no room for the figures: only the graphs */
     high = (r.h - low - 4) / 2;
@@ -162,12 +170,23 @@ void on_perf_draw(FORM *f, CONTROL *c)
 
     permille(all_user + all_sys, t);
     sprintf(b, "%s%%", t);
-    meter("CPU", 2, 0, side, high - 2, kernel_times ? all_sys : 0, all_user + all_sys, GREEN, b);
+    meter("CPU", 2, 0, side, high - 2, kernel_times ? all_sys : 0, all_user + all_sys, -1, GREEN, b);
     histories(side + GAP, 0, r.w - side - GAP - 2, high - 2);
-    sprintf(b, mem_all > 9999 ? "%ld MB" : "%ld KB", mem_all > 9999 ? (mem_all - mem_free) / 1024 : mem_all - mem_free);
-    meter("Memory", 2, high, side, high - 2, 0, past_mem[(at + PAST - 1) % PAST], GREEN, b);
-    group("Memory in use, as time goes by", side + GAP, high, r.w - side - GAP - 2, high - 2, &ix, &iy, &iw, &ih);
-    curves(ix, iy, iw, ih, past_mem, NULL, NULL, GREEN);
+    sprintf(b, mem_all > 9999 ? "%ld MB" : "%ld KB", (mem_all - mem_free + nat_all - nat_free) / (mem_all > 9999 ? 1024 : 1));
+    meter("Memory", 2, high, side, high - 2, 0, past_mem[(at + PAST - 1) % PAST], nat_all ? past_nat[(at + PAST - 1) % PAST] : -1, GREEN, b);
+    if (nat_all)                                /* what programs for the 68030 share, and what native ones have beside it */
+    {
+        w = (r.w - side - GAP - 2) / 2;
+        group("32-bit programs: memory", side + GAP, high, w - GAP, high - 2, &ix, &iy, &iw, &ih);
+        curves(ix, iy, iw, ih, past_mem, NULL, NULL, GREEN);
+        group("64-bit programs: memory", side + GAP + w, high, w, high - 2, &ix, &iy, &iw, &ih);
+        curves(ix, iy, iw, ih, past_nat, NULL, NULL, CYAN);
+    }
+    else
+    {
+        group("Memory in use, as time goes by", side + GAP, high, r.w - side - GAP - 2, high - 2, &ix, &iy, &iw, &ih);
+        curves(ix, iy, iw, ih, past_mem, NULL, NULL, GREEN);
+    }
     if (!low)
     {
         return;
@@ -187,8 +206,13 @@ void on_perf_draw(FORM *f, CONTROL *c)
     count("Processors", ncpus, ix, &iy, iw, y + low);
     x += w;
     group("Memory (KB)", x, y, w - GAP, low, &ix, &iy, &iw, &ih);
-    count("All", mem_all, ix, &iy, iw, y + low);
-    count("Free", mem_free, ix, &iy, iw, y + low);
+    count(nat_all ? "32-bit" : "All", mem_all, ix, &iy, iw, y + low);
+    count(nat_all ? " free" : "Free", mem_free, ix, &iy, iw, y + low);
+    if (nat_all)
+    {
+        count("64-bit", nat_all, ix, &iy, iw, y + low);
+        count(" free", nat_free, ix, &iy, iw, y + low);
+    }
     count("Most used", peak, ix, &iy, iw, y + low);
     x += w;
     i = 2;

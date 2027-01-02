@@ -123,6 +123,24 @@ void on_mem_draw(FORM *f, CONTROL *c)
     char b[80];
     (void)f;
     ctl_rect(c, &r);
+    if (nat_all)                                /* two kinds: what programs for the 68030 share, and what native ones may have of the Mac's */
+    {
+        int k, h = (r.h - 6) / 2;
+        for (k = 0; k < 2; k++)
+        {
+            sprintf(b, k ? "64-bit: %ld MB free of %ld" : "32-bit: %ld MB free of %ld", (k ? nat_free : mem_free) / 1024, (k ? nat_all : mem_all) / 1024);
+            if (draw_text_width(b) > r.w - 8)
+            {
+                sprintf(b, k ? "64-bit: %ld MB free" : "32-bit: %ld MB free", (k ? nat_free : mem_free) / 1024);
+            }
+            draw_text(4, 2 + k * h, b);
+            if (h > text + 8)
+            {
+                graph(4, 2 + k * h + text, r.w - 10, h - text - 4, k ? past_nat : past_mem, NULL, k ? BLUE : DARK_GREEN, 0);
+            }
+        }
+        return;
+    }
     sprintf(b, "%ld MB free of %ld", mem_free / 1024, mem_all / 1024);
     draw_text(4, 2, b);
     graph(4, 2 + text, r.w - 10, r.h - text - 8, past_mem, NULL, DARK_GREEN, 0);
@@ -177,6 +195,39 @@ static void meter(CONTROL *c, int low, int all, int color, int each)
     }
 }
 
+/* a column for each kind of memory, with its name and its figure */
+static void two_kinds(CONTROL *c, int shared, int native)
+{
+    GRECT r;
+    char b[16], t[12];
+    int k, text = draw_text_height(), low, n, wide;
+    ctl_rect(c, &r);
+    low = r.h >= 4 * text + 24 ? text + 4 : 0;  /* room for both lines of text */
+    n = (r.h - 2 * low - 8) / 4;
+    wide = (r.w - 4) / 2;
+    for (k = 0; k < 2; k++)
+    {
+        int all = k ? native : shared, x = 2 + k * wide;
+        lamps(x + 3, 4 + low + n * 4 - 4, wide - 6, n, 0, all, k ? BLUE : DARK_GREEN);
+        draw_color(BLACK);
+        if (low)
+        {
+            const char *name = k ? "64-bit" : "32-bit";
+            if (draw_text_width("64-bit") + 4 > wide)
+            {
+                name = k ? "64" : "32";
+            }
+            draw_text(x + (wide - draw_text_width(name)) / 2, 2, name);
+            sprintf(b, all < 100 ? "%s%%" : "%.2s%%", permille(all, t));
+            if (all >= 1000)
+            {
+                strcpy(b, "100%");
+            }
+            draw_text(x + (wide - draw_text_width(b)) / 2, r.h - text - 1, b);
+        }
+    }
+}
+
 void on_cpum_draw(FORM *f, CONTROL *c)
 {
     (void)f;
@@ -185,6 +236,62 @@ void on_cpum_draw(FORM *f, CONTROL *c)
 
 void on_memm_draw(FORM *f, CONTROL *c)
 {
+    int k = (at + PAST - 1) % PAST;
     (void)f;
-    meter(c, 0, past_mem[(at + PAST - 1) % PAST], DARK_GREEN, 0);
+    if (nat_all)
+    {
+        two_kinds(c, past_mem[k], past_nat[k]);
+        return;
+    }
+    meter(c, 0, past_mem[k], DARK_GREEN, 0);
+}
+
+static void amount(char *b, long kb)
+{
+    if (kb >= 10240000)
+    {
+        sprintf(b, "%ld GB", kb / 1048576);
+    }
+    else
+    {
+        sprintf(b, "%ld MB", kb / 1024);
+    }
+}
+
+/* the bars below the list of the page Memory: how much of what is allowed has been taken */
+void on_bars_draw(FORM *f, CONTROL *c)
+{
+    GRECT r;
+    int k, x, w, h = draw_text_height() + 2, n = nat_all ? 2 : 1;
+    char b[40], s[16], t[16];
+    (void)f;
+    ctl_rect(c, &r);
+    for (k = 0; k < n; k++)
+    {
+        long all = k ? nat_all : mem_all, used = all - (k ? nat_free : mem_free);
+        int y = n > 1 ? k * (r.h / 2) : (r.h - h) / 2, in;
+        draw_color(BLACK);
+        draw_text(2, y + 1, k ? "64-bit" : n > 1 ? "32-bit" : "Memory");
+        amount(s, used);
+        amount(t, all);
+        sprintf(b, "%s of %s", s, t);
+        draw_text(r.w - draw_text_width(b) - 2, y + 1, b);
+        x = 7 * draw_text_width("0") + 2;
+        w = r.w - x - 21 * draw_text_width("0");
+        if (w < 20)
+        {
+            continue;
+        }
+        draw_color(WHITE);
+        draw_box(x, y + 1, w, h - 2);
+        in = (long)part_of(used, all) * (w - 2) / 1000;
+        if (used > 0 && in < 1)
+        {
+            in = 1;
+        }
+        draw_color(k ? BLUE : DARK_GREEN);
+        draw_box(x + 1, y + 2, in, h - 4);
+        draw_color(BLACK);
+        draw_frame(x, y + 1, w, h - 2);
+    }
 }

@@ -11,7 +11,7 @@ static int threads = 1;                         /* they are in the list, below t
 static int hold;
 static int picked(short *pid, int most);
 enum { WINDOWS = 5 };
-enum { NAME_, PID_, PARENT_, STATE_, CPU_, TIME_, MEM_, NICE_, PART_, KIND_, READ_, WRITTEN_, IN_, OUT_, FILES_, WAITS_ };
+enum { NAME_, PID_, PARENT_, STATE_, CPU_, TIME_, MEM_, NICE_, PART_, KIND_, READ_, WRITTEN_, IN_, OUT_, FILES_, WAITS_, OWN_ };
 
 /* the pages of the Task Manager */
 static struct
@@ -21,13 +21,19 @@ static struct
 } page[3] =
 {
     { &main_list, { NAME_, PID_, STATE_, CPU_, TIME_, MEM_, NICE_, KIND_ }, 8, 3 },
-    { &main_memlist, { NAME_, PID_, MEM_, PART_, STATE_, PARENT_ }, 6, 2 },
+    { &main_memlist, { NAME_, PID_, MEM_, OWN_, PART_, STATE_, PARENT_ }, 7, 2 },
     { &main_iolist, { NAME_, PID_, READ_, WRITTEN_, IN_, OUT_, FILES_, WAITS_ }, 8, 2 }
 };
 
 static int graphs_seen(void)                    /* the last page, which has no list */
 {
     return ctl_value(&main_page) == 3;
+}
+
+/* KB of the machine's memory: in mem there is what a native program has of the Mac's, too */
+static long shared(const PROC *p)
+{
+    return p->own ? p->mine : (p->mem + 1023) / 1024;
 }
 
 static int shown(void)                          /* which of them */
@@ -142,10 +148,20 @@ static void cell(const PROC *p, int column, char *b)
             sprintf(b, "%02ld:%02ld:%02ld", t / 3600, t / 60 % 60, t % 60);
             break;
         case MEM_:
-            sprintf(b, p->owner ? "" : "%ld", (p->mem + 1023) / 1024);
+            sprintf(b, p->owner ? "" : "%ld", shown() == 1 ? shared(p) : p->own + shared(p));
             break;
-        case PART_:
-            permille(mem_all > 1000 ? (int)(p->mem / 1024 / (mem_all / 1000)) : 0, b);
+        case OWN_:
+            if (p->own)
+            {
+                sprintf(b, "%ld", p->own);
+            }
+            else
+            {
+                strcpy(b, p->owner ? "" : "-");
+            }
+            break;
+        case PART_:                             /* of what there is for its kind */
+            permille(p->own ? part_of(p->own, nat_all) : part_of(shared(p), mem_all), b);
             break;
         case KIND_:
             strcpy(b, p->owner ? "" : p->kind);
@@ -220,7 +236,10 @@ static int order(const ROW *a, const ROW *b, int column, int down)
             break;
         case MEM_:
         case PART_:
-            v = p->mem - q->mem;
+            v = (shared(p) + p->own) - (shared(q) + q->own);
+            break;
+        case OWN_:
+            v = p->own - q->own;
             break;
         case KIND_:
             v = strcmp(p->kind, q->kind);
@@ -253,7 +272,7 @@ static int order(const ROW *a, const ROW *b, int column, int down)
 /* is there anything new to show? Text from numbers takes 2 ms on an ST, and there are eight in a line */
 static int same(PROC *p)
 {
-    long now[10];
+    long now[11];
     int i;
     now[0] = (long)p->load << 16 | (p->parent & 0xffff);
     now[1] = (long)p->state << 16 | (p->nice & 0xffff);
@@ -262,6 +281,7 @@ static int same(PROC *p)
     now[4] = (long)p->cpu << 16 | (p->threads & 0xffff);
     now[5] = (long)shown() << 16 | (ncpus & 0xffff);
     now[6] = mem_all;
+    now[10] = p->own ^ nat_all << 3;
     now[7] = p->rd ^ p->wr << 7 ^ (long)p->files << 24;
     now[8] = p->in ^ p->out << 9;
     now[9] = *p->kind;
@@ -349,7 +369,13 @@ static void show_line(void)
         {
             n += !procs[i].owner;
         }
-        if (nprocs > n)                         /* shorter, so that it fits */
+        if (nat_all)
+        {
+            sprintf(b, "%d programs  %d CPU%s, %s %%  32-bit: %ld of %ld MB  64-bit: %ld of %ld MB  load %.4s", n, ncpus, ncpus == 1 ? "" : "s",
+                    permille(all_user + all_sys, t), (mem_all - mem_free + 512) / 1024, (mem_all + 512) / 1024, (nat_all - nat_free + 512) / 1024, (nat_all + 512) / 1024, load_average);
+            *strstr(b, "  load ") = 0;          /* that is on the page Performance: there is no room for all */
+        }
+        else if (nprocs > n)                    /* shorter, so that it fits */
         {
             sprintf(b, "%d program%s, %d threads  %d CPU%s, %s %% busy  %ld of %ld MB  load %.4s", n, n == 1 ? "" : "s", nprocs, ncpus, ncpus == 1 ? "" : "s", permille(all_user + all_sys, t),
                     (mem_all - mem_free + 512) / 1024, (mem_all + 512) / 1024, load_average);
@@ -360,7 +386,7 @@ static void show_line(void)
                     (mem_all - mem_free + 512) / 1024, (mem_all + 512) / 1024, load_average);
         }
     }
-    if (!no_kernel && !*load_average)           /* MultiTOS and MagiC do not count that */
+    if (!no_kernel && !*load_average && strstr(b, "  load "))           /* MultiTOS and MagiC do not count that */
     {
         *strstr(b, "  load ") = 0;
         strcat(b, no_times() ? "  (start MCPU.PRG for the processor)" : "");
@@ -398,7 +424,7 @@ static FORM *const window[WINDOWS] = { &frm_main, &frm_cpum, &frm_cpuh, &frm_mem
 static MENUITEM *const window_entry[WINDOWS] = { &menu_m_w0, &menu_m_w1, &menu_m_w2, &menu_m_w3, &menu_m_w4 };
 static const char *const window_title[WINDOWS] = { "Task Manager", "CPU", "CPU History", "Memory", "Memory History" };
 
-/* the last page is grey like the window, and not white paper: the form's box for it stays empty */
+/* the last page, and the bars for the memory, are grey like the window, and not white paper: the form's box for them stays empty */
 static void no_paper(void)
 {
     FORM *f = &frm_main;
@@ -406,6 +432,8 @@ static void no_paper(void)
     {
         f->tree[main_perf.ob].ob_type = G_IBOX; /* a hollow G_BOX is white, too */
         f->tree[main_perf.ob].ob_spec = 0x1100;
+        f->tree[main_bars.ob].ob_type = G_IBOX;
+        f->tree[main_bars.ob].ob_spec = 0x1100;
     }
 }
 
@@ -448,6 +476,11 @@ static void show_all(void)
                 else
                 {
                     show_list();
+                    if (shown() == 1)
+                    {
+                        no_paper();
+                        ctl_redraw(&main_bars);
+                    }
                 }
                 on_list(NULL, NULL);
                 show_line();

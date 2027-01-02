@@ -16,7 +16,9 @@ It works as the other TaskMan does, with the same five windows:
   and *Kernel Figures* take those two away. The other windows can be closed then. The processor's name comes from `U:\KERN\cpuinfo`, which SpriNTtoDOS has; elsewhere it is the Atari's cookie.
 - **CPU** and **CPU History**: how busy the processors are, now and before. Red is the kernel, blue are the programs. With room enough there is a graph for each of the Mac's processors
   that SpriNT uses.
-- **Memory** and **Memory History**: how much is in use.
+- **Memory** and **Memory History**: how much is in use. So is a bar on the page *Memory*.
+- SpriNTtoMac has two kinds of memory: what 32-bit programs (for the 68030) share, and what 64-bit ones (native) have of the Mac's beside it, up to the limit in its settings. Each has its own
+  bar, graph, meter and column then. It is so wherever `U:\KERN\meminfo` has the lines `NativeTotal:` and `NativeFree:`. Where all memory is one, as on SpriNTtoDOS and on an Atari, there is one of each.
 - Closing a window only hides it, and the *View* menu shows it again, or all of them. The program remembers which are open and where.
 
 ![Priority](docs/priority.png)

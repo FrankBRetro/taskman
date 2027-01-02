@@ -15,11 +15,13 @@ typedef struct
     char name[20], state;
     unsigned long user, sys, before;            /* ticks of 5 ms; before: both, the last time */
     long mem;                                   /* bytes */
+    long mine;                                  /* KB of the machine's memory, if it is a native program */
+    long own;                                   /* KB of the Mac's memory that a native program has beside the machine's; in mem as well */
     short seen, is_new;
     char kind[8], waits[20];                    /* the processor that it is made for; what it waits for */
     unsigned long rd, wr, in, out;              /* KB read and written, from and to the network */
     short files;
-    long shown[10];                              /* what the list has shown: only what is different is made into text again */
+    long shown[11];                              /* what the list has shown: only what is different is made into text again */
 } PROC;
 
 typedef struct
@@ -55,13 +57,15 @@ int set_nice(const PROC *p, int nice);          /* with all its threads; 0: the 
 extern PROC *procs;
 extern int nprocs, ncpus, at, samples, no_kernel;             /* at: where the next sample goes in the graphs */
 extern CPU cpus[MOST_CPU];
-extern short past_mem[PAST];
+extern short past_mem[PAST], past_nat[PAST];
 extern long mem_all, mem_free;                  /* KB */
+extern long nat_all, nat_free;                  /* KB: what native programs may have on SpriNTtoMac; 0: there is no such thing */
 extern char load_average[40];
 extern short all_user, all_sys;                 /* of the whole machine, thousandths */
 extern char processor[100], figures[5][2][24];   /* its name; what the kernel counts besides: what, and how much */
 extern int nfigures;
 void sample(void);
+short part_of(long used, long all);             /* thousandths */
 PROC *proc_of(int pid);
 int is_system(const PROC *p);
 PROC *process_of(PROC *p);                      /* of a thread: its process; of a process: itself */

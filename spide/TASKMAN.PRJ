@@ -1,6 +1,6 @@
 ; TaskMan for SpriNTtoMac is a SpIDE project
 project "TaskMan"
-version "2.2"
+version "2.3"
 type c
 forms 1
 kind form

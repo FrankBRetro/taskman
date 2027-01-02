@@ -58,6 +58,10 @@ class Tests(App):
     def test_io(self):                          # files and network, the kind of processor
         self.run_('expect ARM64\nmenu View|Files and Network Tab\nidle\nexpect 1241\nexpect a file\nabsent runs, 3\nshot io.ppm\nmenu View|CPU Tab\nidle\nexpect ARM64\nkey ^Q\n')
 
+    def test_native(self):                      # two kinds of memory, as on SpriNTtoMac: a bar, a graph and a figure for each
+        fake.write(self.d, native=6000000)
+        self.run_('expect 32-bit: 683 MB free\nexpect 64-bit: 5859 MB free\nexpect 64-bit: 285 of 6144\nmenu View|Memory Tab\nidle\nexpect 2500000\nexpect EDWORD\nexpect 284 MB of 6144 MB\nshot m.ppm\nmenu Sort|By Memory\nidle\nshot n.ppm\nmenu View|Performance Tab\nidle\nexpect 64-bit programs\nshot p.ppm\nkey ^Q\n')
+
     def test_performance(self):                 # the last page: figures, and nothing can be stopped from there; the menu takes parts of it away
         self.put('KERN/CPUINFO', 'vendor: GenuineIntel\nmodel: Intel(R) Core(TM) i5-9500T CPU @ 2.20GHz\nmhz: 2208\nbits: 64\nflags: fpu sse2 avx\n')
         self.put('KERN/SCHED', 'switches: 1000\n')

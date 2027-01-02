@@ -1,6 +1,6 @@
 /* What the kernel tells: SpriNT has it as texts below U:\KERN, so nothing has to be read out of its memory.
  *   U:\KERN\CPUS          "cpu0 user system idle", a line for each processor, in ticks of 5 ms
- *   U:\KERN\MEMINFO       "MemTotal: 1062912 kB", "MemFree:  ..."
+ *   U:\KERN\MEMINFO       "MemTotal: 1062912 kB", "MemFree:  ..."; with native programs "NativeTotal:", "NativeFree:"
  *   U:\KERN\LOADAVG       "0.12 0.30 0.21 1/23 45"
  *   U:\KERN\23\IO         SpriNTtoMac: "Cpu: ARM64", "Read: 12 kB" and so on, a line each
  *   U:\KERN\23\STAT       as in Linux: pid (name) state parent ... user system ... nice ... memory
@@ -17,8 +17,8 @@ long gemdos_call(int number, const char *kinds, ...);          /* kinds: a lette
 PROC *procs;
 int nprocs, ncpus = 1, at, samples, no_kernel;
 CPU cpus[MOST_CPU];
-short past_mem[PAST];
-long mem_all, mem_free;
+short past_mem[PAST], past_nat[PAST];
+long mem_all, mem_free, nat_all, nat_free;
 char load_average[40];
 short all_user, all_sys;
 
@@ -498,7 +498,7 @@ static void read_io(void)
     for (i = 0; i < nprocs; i++)
     {
         PROC *p = &procs[i];
-        if (p->owner || (*p->kind && !want_io))         /* the processor stays the same */
+        if (p->owner || (*p->kind && !want_io && (!nat_all || *p->kind == '6')))        /* the processor stays the same; a native one's memory does not */
         {
             continue;
         }
@@ -516,6 +516,8 @@ static void read_io(void)
         p->in = after(b, "NetIn:");
         p->out = after(b, "NetOut:");
         p->files = (short)after(b, "Files:");
+        p->own = after(b, "Native:");
+        p->mine = after(b, "Mem:");
     }
 }
 
@@ -661,6 +663,13 @@ static void read_processor(void)
 
 /* ---- all of it ---- */
 
+/* thousandths */
+short part_of(long used, long all)
+{
+    used = all > 1000 ? used / (all / 1000) : 0;
+    return used > 1000 ? 1000 : used;
+}
+
 void sample(void)
 {
     char b[300];
@@ -682,9 +691,11 @@ void sample(void)
     {
         mem_all = after(b, "MemTotal:");
         mem_free = after(b, "MemFree:");
+        nat_all = after(b, "NativeTotal:");
+        nat_free = after(b, "NativeFree:");
     }
-    past_mem[at] = mem_all > 1000 ? (mem_all - mem_free) / (mem_all / 1000) : 0;
-    past_mem[at] = past_mem[at] > 1000 ? 1000 : past_mem[at];
+    past_mem[at] = part_of(mem_all - mem_free, mem_all);
+    past_nat[at] = part_of(nat_all - nat_free, nat_all);
     if (text_of("U:\\KERN\\LOADAVG", b, sizeof b))
     {
         char *s = b;
